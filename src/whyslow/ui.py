@@ -10,6 +10,7 @@ from rich.text import Text
 
 from whyslow import __version__
 from whyslow.cleaner import CleanReport
+from whyslow.hardware import HardwareHealthReport
 from whyslow.knowledge import ProcessInfo
 from whyslow.network import NetworkDiagnostics
 from whyslow.scanner import DiskScanResult, SystemSnapshot
@@ -379,3 +380,100 @@ def render_network_report(net: NetworkDiagnostics, *, target_console: Console | 
                 str(proc.connections),
             )
         c.print(proc_table)
+
+
+def _hw_verdict_styled(verdict: str) -> Text:
+    v = verdict.lower()
+    if v in ("excellent", "healthy", "normal"):
+        return Text(verdict, style="bold green")
+    if v in ("good", "warm", "warning"):
+        return Text(verdict, style="bold yellow")
+    if v in ("degraded", "critical", "throttling suspected"):
+        return Text(verdict, style="bold red")
+    return Text(verdict, style="dim")
+
+
+def render_hardware_report(hw: HardwareHealthReport, *, target_console: Console | None = None) -> None:
+    """Render Hardware Health & Thermal Diagnostics (Battery Wear, SSD SMART, CPU Frequency)."""
+    c = target_console or console
+
+    border = {"healthy": "green", "warning": "yellow", "critical": "red"}.get(hw.overall_status, "cyan")
+    badge = {
+        "healthy": "[bold green]HEALTHY[/bold green]",
+        "warning": "[bold yellow]NEEDS ATTENTION[/bold yellow]",
+        "critical": "[bold red]CRITICAL[/bold red]",
+    }.get(hw.overall_status, "[bold cyan]INFO[/bold cyan]")
+
+    summary_body = (
+        f"{badge}  [bold white]{hw.summary}[/bold white]\n"
+        f"[dim]OS: {hw.os_name}  |  Checked in {hw.duration_seconds:.2f}s[/dim]"
+    )
+    c.print(
+        Panel(
+            summary_body,
+            title=f"[bold cyan]WhySlow v{__version__}  |  Hardware Health & Thermals[/bold cyan]",
+            border_style=border,
+            box=box.ROUNDED,
+            padding=(1, 2),
+        )
+    )
+
+    # Battery & CPU Thermal summary table
+    overview = Table(
+        title="Battery Wear & CPU Thermal / Frequency Check",
+        box=box.ROUNDED,
+        header_style="bold cyan",
+        show_lines=True,
+        expand=True,
+    )
+    overview.add_column("Subsystem", style="bold white", no_wrap=True)
+    overview.add_column("Verdict", no_wrap=True)
+    overview.add_column("Details", ratio=4)
+
+    overview.add_row(
+        "Laptop Battery",
+        _hw_verdict_styled(hw.battery.verdict),
+        hw.battery.details,
+    )
+    overview.add_row(
+        "CPU Frequency & Thermals",
+        _hw_verdict_styled(hw.cpu_thermal.verdict),
+        hw.cpu_thermal.details,
+    )
+    c.print(overview)
+
+    # Physical Disks / SSD SMART table
+    if hw.disks:
+        disk_table = Table(
+            title=f"SSD / Physical Disk Health ({len(hw.disks)} drive(s))",
+            box=box.ROUNDED,
+            header_style="bold magenta",
+            expand=True,
+        )
+        disk_table.add_column("Drive", style="bold white", ratio=3)
+        disk_table.add_column("Type", style="cyan", no_wrap=True)
+        disk_table.add_column("Size", justify="right", no_wrap=True)
+        disk_table.add_column("Status", no_wrap=True)
+        disk_table.add_column("Temp", justify="right", no_wrap=True)
+        disk_table.add_column("Wear", justify="right", no_wrap=True)
+        disk_table.add_column("Power-On", justify="right", no_wrap=True)
+        disk_table.add_column("Verdict", no_wrap=True)
+
+        for d in hw.disks:
+            size_str = f"{d.size_gb:,.1f} GB" if d.size_gb is not None else "—"
+            temp_str = f"{d.temperature_c}°C" if d.temperature_c is not None else "[dim]—[/dim]"
+            wear_str = f"{d.wear_percent}%" if d.wear_percent is not None else "[dim]—[/dim]"
+            poh_str = f"{d.power_on_hours:,}h" if d.power_on_hours is not None else "[dim]—[/dim]"
+            disk_table.add_row(
+                d.name,
+                d.media_type,
+                size_str,
+                f"{d.health_status} ({d.operational_status})",
+                temp_str,
+                wear_str,
+                poh_str,
+                _hw_verdict_styled(d.verdict),
+            )
+        c.print(disk_table)
+    else:
+        c.print("[dim]No physical disk SMART telemetry available on this platform/privilege level.[/dim]")

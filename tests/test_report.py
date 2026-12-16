@@ -133,3 +133,59 @@ def test_render_v2_report_includes_startup_and_network_cards() -> None:
     assert "1-Click Network Doctor" in html_doc
     assert "Internet &amp; DNS look healthy (18ms ping, 22ms DNS)." in html_doc
     assert "125.0 KB/s" in html_doc
+
+
+def test_render_v3_report_includes_hardware_health_card() -> None:
+    from whyslow.hardware import BatteryHealth, CpuThermalHealth, DiskHealth, HardwareHealthReport
+
+    snap = _sample_snapshot()
+    disk = _sample_disk()
+    hw = HardwareHealthReport(
+        timestamp="2026-12-16T17:30:00+00:00",
+        os_name="Windows 11",
+        overall_status="healthy",
+        summary="Hardware health looks solid — battery at 89.4% (Excellent), 1/1 physical disk(s) healthy, CPU clocks normal.",
+        battery=BatteryHealth(
+            present=True,
+            percent_charge=80.0,
+            plugged_in=True,
+            designed_capacity_mwh=50000,
+            full_charged_capacity_mwh=44700,
+            health_percent=89.4,
+            cycle_count=120,
+            verdict="Excellent",
+            details="89.4% of original design capacity (44,700 / 50,000 mWh)",
+        ),
+        disks=[
+            DiskHealth(
+                name="NVMe Samsung 990 PRO",
+                media_type="SSD",
+                size_gb=1000.0,
+                health_status="Healthy",
+                operational_status="OK",
+                temperature_c=41,
+                wear_percent=4,
+                read_errors=0,
+                power_on_hours=950,
+                verdict="Healthy",
+            )
+        ],
+        cpu_thermal=CpuThermalHealth(
+            current_mhz=2800.0,
+            min_mhz=800.0,
+            max_mhz=3200.0,
+            freq_ratio_percent=87.5,
+            cpu_load_percent=22.0,
+            temperature_c=58.0,
+            throttling_suspected=False,
+            verdict="Normal",
+            details="Running at 2,800 / 3,200 MHz (88% of max) under 22% load · 58.0°C.",
+        ),
+        duration_seconds=0.35,
+    )
+
+    html_doc = render_html_report(snap, disk, hardware=hw)
+    assert "Hardware Health &amp; Thermals" in html_doc
+    assert "89.4%" in html_doc
+    assert "NVMe Samsung 990 PRO" in html_doc
+    assert "2,800 MHz" in html_doc

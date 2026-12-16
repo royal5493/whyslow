@@ -4,19 +4,20 @@
 
 # WhySlow
 
-**1-Command "Why Is My PC Slow?" Doctor & Safe Reversible Disk/RAM Optimizer**
+**1-Command "Why Is My PC Slow?" Doctor, Hardware Health Monitor & Local MCP Server**
 
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-34D399?style=for-the-badge)](LICENSE)
 [![Run with uvx](https://img.shields.io/badge/Run-uvx%20whyslow-6366F1?style=for-the-badge&logo=astral&logoColor=white)](https://docs.astral.sh/uv/)
 [![Windows | macOS | Linux](https://img.shields.io/badge/OS-Windows%20%7C%20macOS%20%7C%20Linux-38BDF8?style=for-the-badge)](#quick-start)
+[![MCP Ready](https://img.shields.io/badge/MCP-Stdio%20Server-A855F7?style=for-the-badge)](#mcp-server-for-ai-coding-agents)
 [![100% Local & Privacy-First](https://img.shields.io/badge/Telemetry-Zero%20(100%25%20Local)-F472B6?style=for-the-badge)](#safety--reversibility)
 
 </div>
 
 ---
 
-**WhySlow** turns cryptic Task Manager names (`vmmemWSL`, `MsMpEng.exe`, `SearchIndexer.exe`, `TiWorker.exe`) into plain-English explanations, uncovers gigabytes of hidden developer & laptop disk bloat, audits Windows startup items with **1-click reversible undo snapshots**, diagnoses slow Wi-Fi/DNS with **1-Click Network Doctor**, and generates a **Liquid Glass** HTML diagnostic report in one command.
+**WhySlow v0.3.0** turns cryptic Task Manager / Activity Monitor names (`vmmemWSL`, `MsMpEng.exe`, `SearchIndexer.exe`, `kernel_task`, `systemd-journald`) into plain-English explanations powered by **community-editable YAML rulesets**, uncovers gigabytes of hidden cross-platform dev & AI caches, audits startup items with **1-click reversible undo snapshots**, diagnoses slow Wi-Fi/DNS, inspects **laptop battery wear & SSD SMART health**, generates a **Liquid Glass** HTML diagnostic report, and runs as a **zero-dependency Stdio MCP Server** for AI coding agents.
 
 ---
 
@@ -24,15 +25,18 @@
 
 ```mermaid
 flowchart LR
-    A["1-Command Run<br/>uvx whyslow"] --> B["Live Bottleneck Doctor<br/>(psutil + 50+ Process KB)"]
-    A --> C["Deep Disk Scanner<br/>(node_modules, venv, HF, caches)"]
+    A["1-Command Run<br/>uvx whyslow"] --> B["Live Bottleneck Doctor<br/>(psutil + 70+ YAML Process KB)"]
+    A --> C["Cross-Platform Disk Scanner<br/>(node_modules, venv, HF, Ollama, brew, Xcode, apt)"]
     A --> S["Startup Impact Auditor<br/>(HKCU, HKLM, Startup Folder)"]
     A --> N["1-Click Network Doctor<br/>(Ping, DNS, Throughput)"]
+    A --> H["Hardware Health & Thermals<br/>(Battery Wear, SSD SMART, CPU Freq)"]
     S --> U["Snapshot & Undo Vault<br/>~/.whyslow/snapshots/"]
-    B --> F["Liquid Glass HTML Report v2<br/>whyslow_report.html"]
+    B --> F["Liquid Glass HTML Report v3<br/>whyslow_report.html"]
     C --> F
     S --> F
     N --> F
+    H --> F
+    M["AI Agents (Antigravity / Claude / Cursor)"] <-->|"JSON-RPC 2.0 Stdio"| P["whyslow mcp<br/>(5 Read-Only Tools)"]
 ```
 
 ---
@@ -49,9 +53,8 @@ uvx whyslow
 
 ```bash
 # With uv (recommended)
-uv venv
-uv pip install -e ".[dev]"
-whyslow
+uv sync --extra dev
+uv run whyslow
 
 # Or with standard pip
 pip install -e ".[dev]"
@@ -60,81 +63,85 @@ python -m whyslow scan
 
 ---
 
-## Example Terminal Output
+## Key Features (v0.3.0)
 
-```text
-╭─ WhySlow v0.2.0 | DEV-LAPTOP (Windows 11) | Health 68/100 (Moderate Load) ───────────────╮
-│                                                                                           │
-│  CPU: 24.3% (16 cores)   RAM: 13.84/16.00 GB (86.5%)   Disk (C:\): 412.6/476.0 GB (86.7%) │
-│                                                                                           │
-│  Diagnosis: Main bottleneck: RAM is tight (86% used) and primary drive space is getting   │
-│  low (87% used) — primarily driven by Google Chrome, WSL 2 Linux Virtual Machine.         │
-╰───────────────────────────────────────────────────────────────────────────────────────────╯
+| Feature | Command | What It Does |
+| :--- | :--- | :--- |
+| **Plain-English Bottleneck Doctor** | `whyslow` / `whyslow scan` | Inspects live CPU, RAM, and Disk via `psutil`, groups multi-process apps, and explains **70+ Windows, macOS & Linux processes** from curated YAML rulesets (`~/.whyslow/rules/*.yaml` auto-loaded). |
+| **Hardware Health & Thermals** | `whyslow health` | Checks **laptop battery wear %** (`ROOT\WMI` design vs full-charged capacity & cycle count), **SSD/HDD SMART health & temperature**, and **CPU frequency/thermal throttling** (supports `--json`). |
+| **Stdio MCP Server** | `whyslow mcp` | Zero-extra-dependency JSON-RPC 2.0 Stdio MCP server (`2024-11-05`) exposing 5 read-only diagnostic tools to Antigravity, Claude Code, and Cursor. |
+| **Startup Impact Auditor** | `whyslow startup` | Scans `HKCU\...\Run`, `HKLM\...\Run` (read-only), and the user Startup folder with plain-English descriptions, safety badges (`Safe to Disable`, `Review`, `Keep`), and boot impact (`High`, `Medium`, `Low`). |
+| **Safe Startup Disabling & Undo** | `whyslow startup --disable "Spotify"` / `whyslow undo --latest` | Saves a reversible JSON snapshot to `~/.whyslow/snapshots/` *before* disabling any HKCU or Startup Folder entry, with 1-click rollback. |
+| **1-Click Network Doctor** | `whyslow net` | Parallel ping (`1.1.1.1`, `8.8.8.8`), System vs Cloudflare/Google DNS speed benchmark, live upload/download throughput (KB/s), and active network-heavy processes. |
+| **Cross-Platform Disk Scanner** | `whyslow scan -p ~/Projects` | YAML-driven scanner for stale `node_modules` (>30d), `.venv`, `__pycache__`, `pip`/`uv`, Hugging Face, Ollama, `npm`/`yarn`/`pnpm`/`cargo`/`gradle`, Homebrew, Xcode `DerivedData`, `apt`/`flatpak`, and `%TEMP%`. |
+| **Safe Dry-Run Cleaner** | `whyslow clean --dry-run` / `whyslow clean --apply -c windows_temp` | Previews exact folders and bytes recoverable without touching a file; enforces system-path guardrails and logs every run to `~/.whyslow/history.json`. |
+| **Liquid Glass HTML Report v3** | `whyslow report --open` | Generates a self-contained frosted-glassmorphism `whyslow_report.html` featuring CPU/RAM/Disk, **Startup Impact**, **Network Doctor**, and **Hardware Health & Thermals** cards. |
+| **Quick Process Lookup** | `whyslow explain vmmemWSL` | Explains any Windows, macOS, or Linux process on demand. |
+| **Audit History** | `whyslow history` | Lists past dry-run and applied cleanup snapshots from `~/.whyslow/history.json`. |
 
-                       Plain-English Bottleneck Explainer (Top Consumers)
-╭──────────────────────────────┬───────────┬───────┬───────────────┬──────────────────────────────╮
-│ Process                      │       RAM │   CPU │ Safety        │ What It Is & Quick Fix       │
-├──────────────────────────────┼───────────┼───────┼───────────────┼──────────────────────────────┤
-│ Google Chrome x18            │  3,840 MB │  4.2% │ Safe to close │ Chrome tabs & extensions.    │
-│ chrome.exe (Browser)         │     24.0% │       │               │ Tip: Enable Memory Saver or  │
-│                              │           │       │               │ press Shift+Esc in Chrome.   │
-├──────────────────────────────┼───────────┼───────┼───────────────┼──────────────────────────────┤
-│ WSL 2 Linux Virtual Machine  │  3,120 MB │  1.1% │ Safe to close │ Linux VM for WSL 2 / Docker. │
-│ vmmemWSL (Container / VM)    │     19.5% │       │               │ Tip: Run `wsl --shutdown` to │
-│                              │           │       │               │ immediately reclaim RAM.     │
-├──────────────────────────────┼───────────┼───────┼───────────────┼──────────────────────────────┤
-│ Windows Defender Antivirus   │    390 MB │  6.8% │ Keep running  │ Real-time malware scanner.   │
-│ MsMpEng.exe (Windows System) │      2.4% │       │               │ Tip: Do not kill. Exclude    │
-│                              │           │       │               │ local dev build folders.     │
-╰──────────────────────────────┴───────────┴───────┴───────────────┴──────────────────────────────╯
+---
 
-                  Deep Disk Space Scanner | Total Reclaimable: 18.42 GB (1.14s)
-╭──────────────────────────────────────┬────────────────────┬───────┬─────────────┬──────────────╮
-│ Category                             │ Filter Key         │ Items │ Recoverable │ Safety       │
-├──────────────────────────────────────┼────────────────────┼───────┼─────────────┼──────────────┤
-│ Hugging Face Model Cache             │ huggingface_cache  │     1 │     9.84 GB │ Re-creatable │
-│ Stale node_modules (>30 days)        │ stale_node_modules │     6 │     4.12 GB │ Safe         │
-│ pip & uv Package Caches              │ pip_uv_cache       │     2 │     2.35 GB │ Safe         │
-│ Python Virtual Environments          │ python_venvs       │     4 │     1.48 GB │ Re-creatable │
-│ Windows / User Temp Files            │ windows_temp       │     1 │   642.10 MB │ Safe         │
-╰──────────────────────────────────────┴────────────────────┴───────┴─────────────┴──────────────╯
+## MCP Server for AI Coding Agents
+
+Let your AI assistant (**Antigravity**, **Claude Code**, **Cursor**) diagnose slow builds, RAM hogs, disk bloat, battery wear, or Wi-Fi lag directly via **Model Context Protocol (MCP)**—with zero extra dependencies and strictly read-only tools:
+
+- `diagnose_system` — live CPU/RAM/Disk & plain-English bottleneck explainer
+- `scan_disk_bloat` — deep cross-platform dev/AI cache scanner
+- `audit_startup` — startup impact auditor
+- `check_network` — parallel ping, DNS, and throughput doctor
+- `check_hardware_health` — battery wear, SSD SMART health, and CPU frequency/thermal check
+
+Add this to your MCP configuration (`mcp_config.json`, `.mcp.json`, or Cursor `mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "whyslow": {
+      "command": "uvx",
+      "args": ["whyslow", "mcp"]
+    }
+  }
+}
+```
+
+Or if running from a local clone:
+
+```json
+{
+  "mcpServers": {
+    "whyslow": {
+      "command": "uv",
+      "args": ["--directory", "/path/to/whyslow", "run", "whyslow", "mcp"]
+    }
+  }
+}
 ```
 
 ---
 
-## Key Features (v0.2.0)
+## Community YAML Rulesets
 
-| Feature | Command | What It Does |
-| :--- | :--- | :--- |
-| **Plain-English Bottleneck Doctor** | `whyslow` / `whyslow scan` | Inspects live CPU, RAM, and Disk via `psutil`, groups multi-process apps, and explains 50+ Windows & dev processes with safety badges and actionable fixes. |
-| **Startup Impact Auditor** | `whyslow startup` | Scans `HKCU\...\Run`, `HKLM\...\Run` (read-only), and the user Startup folder with plain-English descriptions, safety badges (`Safe to Disable`, `Review`, `Keep`), and boot impact (`High`, `Medium`, `Low`). |
-| **Safe Startup Disabling** | `whyslow startup --disable "Spotify"` | Saves a full reversible JSON snapshot to `~/.whyslow/snapshots/` *before* removing any HKCU or Startup Folder entry. |
-| **1-Click Snapshot & Undo** | `whyslow undo` / `whyslow undo --latest` | Lists recent snapshots and cleanly restores registry values or startup shortcuts in one command (`whyslow undo <id>` or `--latest`). |
-| **1-Click Network Doctor** | `whyslow net` | Runs parallel ping (`1.1.1.1`, `8.8.8.8`), System vs Cloudflare/Google DNS benchmarks, live upload/download throughput (KB/s), and active network-heavy processes with a plain-English Network Verdict. |
-| **Instant CPU/RAM Mode** | `whyslow scan --no-disk` | Skips disk crawling for a sub-second live slowdown diagnosis. |
-| **Deep Dev Disk Scanner** | `whyslow scan -p ~/Projects` | Finds stale `node_modules` (>30d), `.venv`/`venv`, `__pycache__`, `pip`/`uv` caches, Hugging Face hub cache, `npm`/`yarn`/`pnpm`/`cargo`/`gradle` caches, and `%TEMP%`. |
-| **Safe Dry-Run Cleaner** | `whyslow clean --dry-run` | Previews exact folders and bytes recoverable without touching a single file. |
-| **Category-Filtered Cleanup** | `whyslow clean --apply -c windows_temp` | Safely cleans selected categories with confirmation prompts, system-path guardrails, and JSON audit logging to `~/.whyslow/history.json`. |
-| **Liquid Glass HTML Report v2** | `whyslow report --open` | Generates a self-contained frosted-glassmorphism `whyslow_report.html` featuring CPU/RAM/Disk cards, **Startup Impact Auditor**, **1-Click Network Doctor**, and one-click copy cleanup commands. |
-| **Quick Process Lookup** | `whyslow explain vmmemWSL` | Explains any Windows or dev process on demand. |
-| **Audit History** | `whyslow history` | Lists past dry-run and applied cleanup snapshots from `~/.whyslow/history.json`. |
+WhySlow's process explanations (`src/whyslow/rules/processes.yaml`) and cross-platform cache rules (`src/whyslow/rules/caches.yaml`) are 100% YAML-driven, and any custom `.yaml` file placed in `~/.whyslow/rules/` is automatically merged at runtime.
+
+Want to add a process or cache rule in 5 lines of YAML? Read **[CONTRIBUTING_RULES.md](CONTRIBUTING_RULES.md)**.
 
 ---
 
 ## Safety & Reversibility
 
 - **Dry-run by default:** `whyslow clean` never deletes anything unless you explicitly pass `--apply`.
+- **Read-only MCP tools:** Every tool exposed by `whyslow mcp` is strictly diagnostic and never deletes files or edits the registry.
 - **Protected path guardrails:** Refuses to delete filesystem roots, your home directory, or protected OS directories (`Windows`, `System32`, `Program Files`, etc.).
-- **Local audit trail:** Every cleanup run is recorded in `~/.whyslow/history.json` with timestamps, categories, paths, and exact bytes freed.
+- **Local audit trail & undo vault:** Cleanups are logged to `~/.whyslow/history.json` and startup edits are snapshotted in `~/.whyslow/snapshots/`.
 - **100% offline:** Zero telemetry, zero cloud uploads, zero background daemons.
 
 ---
 
 ## Roadmap
 
-### Phase 1 — Core Doctor & Safe Disk Optimizer *(Shipped)*
+### Phase 1 — Core Doctor & Safe Disk Optimizer *(Shipped — v0.1.0)*
 - [x] Live CPU, RAM, and Disk diagnostics via `psutil`
-- [x] 50+ built-in plain-English Windows & developer process explanations
+- [x] Built-in plain-English Windows & developer process explanations
 - [x] Deep dev & laptop disk space scanner (`node_modules`, `.venv`, `__pycache__`, `pip`/`uv`, Hugging Face, `npm`/`yarn`/`pnpm`/`cargo`/`gradle`, `%TEMP%`)
 - [x] Dry-run-first safe cleaner with category filtering and `~/.whyslow/history.json` audit log
 - [x] Self-contained **Liquid Glass** HTML diagnostic report (`whyslow_report.html`)
@@ -145,18 +152,18 @@ python -m whyslow scan
 - [x] **1-Click Network Doctor (`whyslow net`):** Parallel ping (`1.1.1.1`, `8.8.8.8`), System vs Cloudflare/Google DNS speed benchmark, live throughput (KB/s), active network-heavy processes, and plain-English Network Verdict
 - [x] **Liquid Glass HTML Report v2 (`whyslow report`):** Adds frosted-glass Startup Impact & Network Doctor cards alongside CPU/RAM/Disk diagnostics
 
-### Phase 3 — Continuous Watchdog & Cross-Platform Polish *(Future)*
-- [ ] **Menu Bar / System Tray Pulse:** Optional lightweight tray indicator that alerts when RAM/Disk crosses thresholds
-- [ ] **Historical Trend Sparklines:** Track RAM & disk recovery over weeks inside the Liquid Glass report
-- [ ] **macOS & Linux Deep Caches:** Xcode DerivedData, Homebrew caches, systemd journald, and Flatpak/Snap caches
-- [ ] **IDE & Plugin Integrations:** Exportable JSON schema for VS Code / terminal status bars
+### Phase 3 — Community YAML Rulesets, Hardware Health & MCP Server *(Shipped — v0.3.0)*
+- [x] **Curated Community YAML Rulesets:** 70+ Windows/macOS/Linux process rules (`processes.yaml`), cross-platform cache rules (`caches.yaml` incl. Ollama, Homebrew, Xcode DerivedData, apt/flatpak), auto-loaded `~/.whyslow/rules/*.yaml`, and [CONTRIBUTING_RULES.md](CONTRIBUTING_RULES.md)
+- [x] **Hardware Health & Thermal Diagnostics (`whyslow health`):** Laptop battery wear % & cycle count (`ROOT\WMI`), SSD/HDD SMART health & temperature (`Get-PhysicalDisk` + `Get-StorageReliabilityCounter`), CPU frequency/thermal throttling check, and a **Hardware Health** glass card in `whyslow report`
+- [x] **Zero-Dependency Stdio MCP Server (`whyslow mcp`):** JSON-RPC 2.0 MCP server (`2024-11-05`) exposing 5 read-only diagnostic tools for Antigravity, Claude Code, and Cursor
 
 ---
 
 ## Development & Testing
 
 ```bash
-uv run --extra dev pytest -v
+uv sync --extra dev
+uv run pytest -v
 ```
 
 ## License

@@ -13,7 +13,9 @@ from rich.table import Table
 
 from whyslow import __version__
 from whyslow.cleaner import clean_items, load_history
+from whyslow.hardware import run_hardware_health_check
 from whyslow.knowledge import explain_process
+from whyslow.mcp_server import run_stdio_mcp_server
 from whyslow.network import run_network_diagnostics
 from whyslow.report import write_html_report
 from whyslow.scanner import DISK_CATEGORIES, scan_disk, scan_system
@@ -23,6 +25,7 @@ from whyslow.ui import (
     console,
     render_clean_report,
     render_disk_report,
+    render_hardware_report,
     render_network_report,
     render_process_explanation,
     render_snapshots_list,
@@ -173,6 +176,7 @@ def report(
     no_disk: bool = typer.Option(False, "--no-disk", help="Skip disk scan in the generated report."),
     no_startup: bool = typer.Option(False, "--no-startup", help="Skip Startup Impact Auditor in the generated report."),
     no_net: bool = typer.Option(False, "--no-net", help="Skip 1-Click Network Doctor in the generated report."),
+    no_health: bool = typer.Option(False, "--no-health", help="Skip Hardware Health & Thermals in the generated report."),
     path: Optional[list[Path]] = typer.Option(None, "--path", "-p", help="Target directory to scan for the report."),
     stale_days: int = typer.Option(30, "--stale-days", min=1, help="Stale threshold in days for node_modules."),
     no_system_caches: bool = typer.Option(False, "--no-system-caches", help="Exclude global caches from disk scan."),
@@ -201,7 +205,12 @@ def report(
         with console.status("[cyan]Running 1-Click Network Doctor...[/cyan]", spinner="dots"):
             net_res = run_network_diagnostics()
 
-    written = write_html_report(output, sys_snap, disk_res, startup_res, net_res)
+    hw_res = None
+    if not no_health:
+        with console.status("[cyan]Checking battery wear, SSD SMART & CPU thermals...[/cyan]", spinner="dots"):
+            hw_res = run_hardware_health_check()
+
+    written = write_html_report(output, sys_snap, disk_res, startup_res, net_res, hw_res)
     console.print(f"[bold green]Liquid Glass diagnostic report written to:[/bold green] {written}")
 
     if open_browser:
@@ -288,6 +297,27 @@ def net(
         return
 
     render_network_report(diag)
+
+
+@app.command()
+def health(
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON instead of Rich tables."),
+) -> None:
+    """Check laptop battery wear health, SSD/HDD SMART status, and CPU thermal/frequency throttling."""
+    with console.status("[cyan]Inspecting battery wear, SSD health & CPU frequency/thermals...[/cyan]", spinner="dots"):
+        report_data = run_hardware_health_check()
+
+    if json_output:
+        print(json.dumps(report_data.to_dict(), indent=2))
+        return
+
+    render_hardware_report(report_data)
+
+
+@app.command()
+def mcp() -> None:
+    """Start the WhySlow JSON-RPC 2.0 Stdio MCP Server for AI coding agents (Antigravity, Claude Code, Cursor)."""
+    run_stdio_mcp_server()
 
 
 @app.command()

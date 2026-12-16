@@ -6,6 +6,7 @@ import html
 from pathlib import Path
 
 from whyslow import __version__
+from whyslow.hardware import HardwareHealthReport
 from whyslow.network import NetworkDiagnostics
 from whyslow.scanner import DiskScanResult, SystemSnapshot, format_bytes
 from whyslow.startup import StartupAuditResult
@@ -53,11 +54,23 @@ def _impact_badge(impact: str) -> str:
     return '<span class="pill pill-safe">Low</span>'
 
 
+def _hw_pill(verdict: str) -> str:
+    v = verdict.lower()
+    if v in ("excellent", "healthy", "normal"):
+        return f'<span class="pill pill-safe">{_esc(verdict)}</span>'
+    if v in ("good", "warm", "warning"):
+        return f'<span class="pill pill-caution">{_esc(verdict)}</span>'
+    if v in ("degraded", "critical", "throttling suspected"):
+        return f'<span class="pill pill-system">{_esc(verdict)}</span>'
+    return f'<span class="cat-chip">{_esc(verdict)}</span>'
+
+
 def render_html_report(
     system: SystemSnapshot,
     disk: DiskScanResult | None = None,
     startup: StartupAuditResult | None = None,
     network: NetworkDiagnostics | None = None,
+    hardware: HardwareHealthReport | None = None,
 ) -> str:
     """Render a self-contained Liquid Glass frosted HTML diagnostic report."""
     score_hex = _score_color(system.health_score)
@@ -306,6 +319,96 @@ def render_html_report(
             </table>
           </div>
           {net_proc_html}
+        </section>
+        """
+
+    # Build Hardware Health glass card
+    hardware_section_html = ""
+    if hardware is not None:
+        hw_pill_cls = (
+            "pill-safe"
+            if hardware.overall_status == "healthy"
+            else ("pill-caution" if hardware.overall_status == "warning" else "pill-system")
+        )
+        hw_status_lbl = (
+            "Healthy"
+            if hardware.overall_status == "healthy"
+            else ("Needs Attention" if hardware.overall_status == "warning" else "Critical")
+        )
+        disk_rows_html = ""
+        if hardware.disks:
+            d_rows = "\n".join(
+                f"""
+                <tr>
+                  <td><strong>{_esc(d.name)}</strong></td>
+                  <td><span class="cat-chip">{_esc(d.media_type)}</span></td>
+                  <td class="num-col">{f'{d.size_gb:,.1f} GB' if d.size_gb is not None else '&mdash;'}</td>
+                  <td>{_esc(d.health_status)} <span class="muted">({_esc(d.operational_status)})</span></td>
+                  <td class="num-col">{f'{d.temperature_c}&deg;C' if d.temperature_c is not None else '&mdash;'}</td>
+                  <td class="num-col">{f'{d.wear_percent}%' if d.wear_percent is not None else '&mdash;'}</td>
+                  <td>{_hw_pill(d.verdict)}</td>
+                </tr>
+                """
+                for d in hardware.disks
+            )
+            disk_rows_html = f"""
+            <h3 class="sub-heading">Physical SSD / Disk Health</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Drive</th>
+                    <th>Media</th>
+                    <th>Capacity</th>
+                    <th>SMART / Status</th>
+                    <th>Temp</th>
+                    <th>Wear</th>
+                    <th>Verdict</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {d_rows}
+                </tbody>
+              </table>
+            </div>
+            """
+
+        hardware_section_html = f"""
+        <section class="glass-card section-block">
+          <div class="section-header">
+            <div>
+              <h2>Hardware Health &amp; Thermals</h2>
+              <p class="muted">{_esc(hardware.summary)}</p>
+            </div>
+            <span class="pill {hw_pill_cls}">{hw_status_lbl}</span>
+          </div>
+          <div class="disk-grid">
+            <div class="disk-cat-card">
+              <div class="disk-cat-head">
+                <div>
+                  <div class="disk-cat-title">Laptop Battery Wear</div>
+                  <div class="disk-cat-desc">{_esc(hardware.battery.details)}</div>
+                </div>
+                <div class="disk-cat-right">
+                  <div class="disk-size">{f'{hardware.battery.health_percent:.1f}%' if hardware.battery.health_percent is not None else ('N/A' if not hardware.battery.present else '&mdash;')}</div>
+                  <div>{_hw_pill(hardware.battery.verdict)}</div>
+                </div>
+              </div>
+            </div>
+            <div class="disk-cat-card">
+              <div class="disk-cat-head">
+                <div>
+                  <div class="disk-cat-title">CPU Frequency &amp; Thermals</div>
+                  <div class="disk-cat-desc">{_esc(hardware.cpu_thermal.details)}</div>
+                </div>
+                <div class="disk-cat-right">
+                  <div class="disk-size">{f'{hardware.cpu_thermal.current_mhz:,.0f} MHz' if hardware.cpu_thermal.current_mhz is not None else f'{hardware.cpu_thermal.cpu_load_percent:.0f}%'}</div>
+                  <div>{_hw_pill(hardware.cpu_thermal.verdict)}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          {disk_rows_html}
         </section>
         """
 
@@ -775,6 +878,8 @@ def render_html_report(
 
     {network_section_html}
 
+    {hardware_section_html}
+
     <footer>
       Generated locally by <strong>WhySlow v{_esc(__version__)}</strong> &middot; 100% offline &amp; privacy-first &middot; Zero telemetry.
     </footer>
@@ -802,9 +907,10 @@ def write_html_report(
     disk: DiskScanResult | None = None,
     startup: StartupAuditResult | None = None,
     network: NetworkDiagnostics | None = None,
+    hardware: HardwareHealthReport | None = None,
 ) -> Path:
     """Render and write the Liquid Glass HTML report to disk."""
     out = Path(output_path).expanduser().resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(render_html_report(system, disk, startup, network), encoding="utf-8")
+    out.write_text(render_html_report(system, disk, startup, network, hardware), encoding="utf-8")
     return out
