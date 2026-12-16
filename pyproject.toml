@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "whyslow"
-version = "0.1.0"
+version = "0.2.0"
 description = "1-Command 'Why Is My PC Slow?' Doctor & Safe Reversible Disk/RAM Optimizer"
 readme = "README.md"
 license = { file = "LICENSE" }

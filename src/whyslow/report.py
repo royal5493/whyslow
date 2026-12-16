@@ -6,7 +6,9 @@ import html
 from pathlib import Path
 
 from whyslow import __version__
+from whyslow.network import NetworkDiagnostics
 from whyslow.scanner import DiskScanResult, SystemSnapshot, format_bytes
+from whyslow.startup import StartupAuditResult
 
 
 def _esc(text: object) -> str:
@@ -35,9 +37,27 @@ def _score_color(score: int) -> str:
     return "#fb7185"
 
 
+def _startup_safety_badge(safety: str) -> str:
+    if safety == "Safe to Disable":
+        return '<span class="pill pill-safe">Safe to Disable</span>'
+    if safety == "Review":
+        return '<span class="pill pill-caution">Review</span>'
+    return '<span class="pill pill-system">Keep</span>'
+
+
+def _impact_badge(impact: str) -> str:
+    if impact == "High":
+        return '<span class="pill pill-system">High Impact</span>'
+    if impact == "Medium":
+        return '<span class="pill pill-caution">Medium</span>'
+    return '<span class="pill pill-safe">Low</span>'
+
+
 def render_html_report(
     system: SystemSnapshot,
     disk: DiskScanResult | None = None,
+    startup: StartupAuditResult | None = None,
+    network: NetworkDiagnostics | None = None,
 ) -> str:
     """Render a self-contained Liquid Glass frosted HTML diagnostic report."""
     score_hex = _score_color(system.health_score)
@@ -169,6 +189,123 @@ def render_html_report(
         <section class="glass-card section-block">
           <h2>Deep Disk Space Breakdown</h2>
           <p class="muted">Disk scan was skipped (<code>--no-disk</code>). Run <code>whyslow report</code> without <code>--no-disk</code> to include reclaimable GB analysis.</p>
+        </section>
+        """
+
+    # Build Startup Impact glass card
+    startup_section_html = ""
+    if startup is not None:
+        if startup.items:
+            startup_rows = "\n".join(
+                f"""
+                <tr>
+                  <td>
+                    <div class="proc-title">{_esc(item.friendly_name)}</div>
+                    <div class="proc-sub"><code>{_esc(item.name)}</code> &middot; {_esc(item.source)}{' &middot; read-only' if not item.can_disable else ''}</div>
+                  </td>
+                  <td>{_impact_badge(item.impact)}</td>
+                  <td>{_startup_safety_badge(item.safety)}</td>
+                  <td class="explain-col">
+                    <div class="explain-what">{_esc(item.description)}</div>
+                    {f'<div class="explain-tip"><code>whyslow startup --disable "{_esc(item.name)}"</code></div>' if item.can_disable and item.safety == 'Safe to Disable' else ''}
+                  </td>
+                </tr>
+                """
+                for item in startup.items[:20]
+            )
+            startup_section_html = f"""
+            <section class="glass-card section-block">
+              <div class="section-header">
+                <div>
+                  <h2>Startup Impact Auditor</h2>
+                  <p class="muted">{_esc(startup.summary)}</p>
+                </div>
+                <div class="total-pill">{startup.high_impact_count} High-Impact &middot; {startup.safe_to_disable_count} Safe to Disable</div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Startup App</th>
+                      <th>Boot Impact</th>
+                      <th>Safety</th>
+                      <th>Description &amp; 1-Click Disable</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {startup_rows}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+            """
+        else:
+            startup_section_html = """
+            <section class="glass-card section-block">
+              <h2>Startup Impact Auditor</h2>
+              <p class="muted">No user or machine startup entries detected.</p>
+            </section>
+            """
+
+    # Build Network Doctor glass card
+    network_section_html = ""
+    if network is not None:
+        net_pill_cls = (
+            "pill-safe" if network.status == "healthy" else ("pill-caution" if network.status == "warning" else "pill-system")
+        )
+        net_status_lbl = (
+            "Healthy" if network.status == "healthy" else ("Needs Attention" if network.status == "warning" else "Issue Detected")
+        )
+        probe_rows_list: list[str] = []
+        for p in network.pings:
+            lat_str = f"{p.latency_ms:.1f} ms" if (p.reachable and p.latency_ms is not None) else "Timeout"
+            st_html = '<span class="pill pill-safe">Reachable</span>' if p.reachable else f'<span class="pill pill-system">{_esc(p.error or "Unreachable")}</span>'
+            probe_rows_list.append(
+                f"<tr><td>Ping &middot; {_esc(p.label)}</td><td><code>{_esc(p.target)}</code></td><td class=\"num-col\"><strong>{_esc(lat_str)}</strong></td><td>{st_html}</td></tr>"
+            )
+        for d in network.dns_probes:
+            lat_str = f"{d.latency_ms:.1f} ms" if (d.reachable and d.latency_ms is not None) else "Failed"
+            st_html = '<span class="pill pill-safe">OK</span>' if d.reachable else f'<span class="pill pill-system">{_esc(d.error or "Failed")}</span>'
+            probe_rows_list.append(
+                f"<tr><td>DNS &middot; {_esc(d.label)}</td><td><code>{_esc(d.resolver)}</code></td><td class=\"num-col\"><strong>{_esc(lat_str)}</strong></td><td>{st_html}</td></tr>"
+            )
+
+        net_proc_html = ""
+        if network.active_processes:
+            proc_chips = "".join(
+                f'<span class="cat-chip" style="margin:0 6px 6px 0;display:inline-block">{_esc(p.friendly_name)} ({p.established} est. / {p.connections} total)</span>'
+                for p in network.active_processes[:8]
+            )
+            net_proc_html = f'<h3 class="sub-heading">Active Network-Heavy Processes</h3><div>{proc_chips}</div>'
+
+        network_section_html = f"""
+        <section class="glass-card section-block">
+          <div class="section-header">
+            <div>
+              <h2>1-Click Network Doctor</h2>
+              <p class="muted">{_esc(network.verdict)}</p>
+            </div>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+              <span class="pill {net_pill_cls}">{net_status_lbl}</span>
+              <span class="total-pill">&#8595; {network.download_kbps:,.1f} KB/s &nbsp;|&nbsp; &#8593; {network.upload_kbps:,.1f} KB/s</span>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Diagnostic Probe</th>
+                  <th>Endpoint</th>
+                  <th>Latency</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {''.join(probe_rows_list)}
+              </tbody>
+            </table>
+          </div>
+          {net_proc_html}
         </section>
         """
 
@@ -634,6 +771,10 @@ def render_html_report(
 
     {disk_section_html}
 
+    {startup_section_html}
+
+    {network_section_html}
+
     <footer>
       Generated locally by <strong>WhySlow v{_esc(__version__)}</strong> &middot; 100% offline &amp; privacy-first &middot; Zero telemetry.
     </footer>
@@ -659,9 +800,11 @@ def write_html_report(
     output_path: str | Path,
     system: SystemSnapshot,
     disk: DiskScanResult | None = None,
+    startup: StartupAuditResult | None = None,
+    network: NetworkDiagnostics | None = None,
 ) -> Path:
     """Render and write the Liquid Glass HTML report to disk."""
     out = Path(output_path).expanduser().resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(render_html_report(system, disk), encoding="utf-8")
+    out.write_text(render_html_report(system, disk, startup, network), encoding="utf-8")
     return out

@@ -16,7 +16,7 @@
 
 ---
 
-**WhySlow** turns cryptic Task Manager names (`vmmemWSL`, `MsMpEng.exe`, `SearchIndexer.exe`, `TiWorker.exe`) into plain-English explanations, uncovers gigabytes of hidden developer & laptop disk bloat, cleans safely with dry-run previews + JSON audit logs, and generates a **Liquid Glass** HTML diagnostic report in one command.
+**WhySlow** turns cryptic Task Manager names (`vmmemWSL`, `MsMpEng.exe`, `SearchIndexer.exe`, `TiWorker.exe`) into plain-English explanations, uncovers gigabytes of hidden developer & laptop disk bloat, audits Windows startup items with **1-click reversible undo snapshots**, diagnoses slow Wi-Fi/DNS with **1-Click Network Doctor**, and generates a **Liquid Glass** HTML diagnostic report in one command.
 
 ---
 
@@ -26,11 +26,13 @@
 flowchart LR
     A["1-Command Run<br/>uvx whyslow"] --> B["Live Bottleneck Doctor<br/>(psutil + 50+ Process KB)"]
     A --> C["Deep Disk Scanner<br/>(node_modules, venv, HF, caches)"]
-    B --> D["Plain-English Terminal UI<br/>(Rich Tables & Health Score)"]
-    C --> D
-    C --> E["Safe Cleaner<br/>--dry-run default + history.json"]
-    B --> F["Liquid Glass HTML Report<br/>whyslow_report.html"]
+    A --> S["Startup Impact Auditor<br/>(HKCU, HKLM, Startup Folder)"]
+    A --> N["1-Click Network Doctor<br/>(Ping, DNS, Throughput)"]
+    S --> U["Snapshot & Undo Vault<br/>~/.whyslow/snapshots/"]
+    B --> F["Liquid Glass HTML Report v2<br/>whyslow_report.html"]
     C --> F
+    S --> F
+    N --> F
 ```
 
 ---
@@ -61,7 +63,7 @@ python -m whyslow scan
 ## Example Terminal Output
 
 ```text
-╭─ WhySlow v0.1.0 | DEV-LAPTOP (Windows 11) | Health 68/100 (Moderate Load) ───────────────╮
+╭─ WhySlow v0.2.0 | DEV-LAPTOP (Windows 11) | Health 68/100 (Moderate Load) ───────────────╮
 │                                                                                           │
 │  CPU: 24.3% (16 cores)   RAM: 13.84/16.00 GB (86.5%)   Disk (C:\): 412.6/476.0 GB (86.7%) │
 │                                                                                           │
@@ -100,16 +102,20 @@ python -m whyslow scan
 
 ---
 
-## Key Features (Phase 1 MVP)
+## Key Features (v0.2.0)
 
 | Feature | Command | What It Does |
 | :--- | :--- | :--- |
 | **Plain-English Bottleneck Doctor** | `whyslow` / `whyslow scan` | Inspects live CPU, RAM, and Disk via `psutil`, groups multi-process apps, and explains 50+ Windows & dev processes with safety badges and actionable fixes. |
+| **Startup Impact Auditor** | `whyslow startup` | Scans `HKCU\...\Run`, `HKLM\...\Run` (read-only), and the user Startup folder with plain-English descriptions, safety badges (`Safe to Disable`, `Review`, `Keep`), and boot impact (`High`, `Medium`, `Low`). |
+| **Safe Startup Disabling** | `whyslow startup --disable "Spotify"` | Saves a full reversible JSON snapshot to `~/.whyslow/snapshots/` *before* removing any HKCU or Startup Folder entry. |
+| **1-Click Snapshot & Undo** | `whyslow undo` / `whyslow undo --latest` | Lists recent snapshots and cleanly restores registry values or startup shortcuts in one command (`whyslow undo <id>` or `--latest`). |
+| **1-Click Network Doctor** | `whyslow net` | Runs parallel ping (`1.1.1.1`, `8.8.8.8`), System vs Cloudflare/Google DNS benchmarks, live upload/download throughput (KB/s), and active network-heavy processes with a plain-English Network Verdict. |
 | **Instant CPU/RAM Mode** | `whyslow scan --no-disk` | Skips disk crawling for a sub-second live slowdown diagnosis. |
 | **Deep Dev Disk Scanner** | `whyslow scan -p ~/Projects` | Finds stale `node_modules` (>30d), `.venv`/`venv`, `__pycache__`, `pip`/`uv` caches, Hugging Face hub cache, `npm`/`yarn`/`pnpm`/`cargo`/`gradle` caches, and `%TEMP%`. |
 | **Safe Dry-Run Cleaner** | `whyslow clean --dry-run` | Previews exact folders and bytes recoverable without touching a single file. |
 | **Category-Filtered Cleanup** | `whyslow clean --apply -c windows_temp` | Safely cleans selected categories with confirmation prompts, system-path guardrails, and JSON audit logging to `~/.whyslow/history.json`. |
-| **Liquid Glass HTML Report** | `whyslow report --open` | Generates a self-contained frosted-glassmorphism `whyslow_report.html` with glowing health gauge, metric cards, plain-English explanations, and one-click copy cleanup commands. |
+| **Liquid Glass HTML Report v2** | `whyslow report --open` | Generates a self-contained frosted-glassmorphism `whyslow_report.html` featuring CPU/RAM/Disk cards, **Startup Impact Auditor**, **1-Click Network Doctor**, and one-click copy cleanup commands. |
 | **Quick Process Lookup** | `whyslow explain vmmemWSL` | Explains any Windows or dev process on demand. |
 | **Audit History** | `whyslow history` | Lists past dry-run and applied cleanup snapshots from `~/.whyslow/history.json`. |
 
@@ -133,11 +139,11 @@ python -m whyslow scan
 - [x] Dry-run-first safe cleaner with category filtering and `~/.whyslow/history.json` audit log
 - [x] Self-contained **Liquid Glass** HTML diagnostic report (`whyslow_report.html`)
 
-### Phase 2 — Reversible Quarantine & Smart RAM Relief *(Next)*
-- [ ] **Trash / Quarantine Undo:** Move cleaned folders into a time-stamped quarantine vault with `whyslow undo` rollback support
-- [ ] **Safe RAM Quick-Actions:** Guided one-click `wsl --shutdown`, `gradle --stop`, and idle Docker container hibernation
-- [ ] **Startup Impact Analyzer:** Plain-English breakdown of Windows Startup apps & Scheduled Tasks slowing down boot
-- [ ] **Custom Rules (`whyslow.toml`):** User-defined ignore paths, stale thresholds, and project roots
+### Phase 2 — Startup Auditor, 1-Click Undo & Network Doctor *(Shipped — v0.2.0)*
+- [x] **Startup Impact Auditor (`whyslow startup`):** Scans `HKCU\...\Run`, `HKLM\...\Run` (read-only), and the user Startup folder with plain-English descriptions, safety badges, and boot impact ratings
+- [x] **1-Click Snapshot & Undo (`whyslow undo`):** Saves timestamped JSON snapshots to `~/.whyslow/snapshots/` before disabling any startup item, with instant rollback via `whyslow undo --latest` or `whyslow undo <id>`
+- [x] **1-Click Network Doctor (`whyslow net`):** Parallel ping (`1.1.1.1`, `8.8.8.8`), System vs Cloudflare/Google DNS speed benchmark, live throughput (KB/s), active network-heavy processes, and plain-English Network Verdict
+- [x] **Liquid Glass HTML Report v2 (`whyslow report`):** Adds frosted-glass Startup Impact & Network Doctor cards alongside CPU/RAM/Disk diagnostics
 
 ### Phase 3 — Continuous Watchdog & Cross-Platform Polish *(Future)*
 - [ ] **Menu Bar / System Tray Pulse:** Optional lightweight tray indicator that alerts when RAM/Disk crosses thresholds

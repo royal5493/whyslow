@@ -11,7 +11,10 @@ from rich.text import Text
 from whyslow import __version__
 from whyslow.cleaner import CleanReport
 from whyslow.knowledge import ProcessInfo
+from whyslow.network import NetworkDiagnostics
 from whyslow.scanner import DiskScanResult, SystemSnapshot
+from whyslow.snapshots import SnapshotRecord
+from whyslow.startup import StartupAuditResult
 
 console = Console()
 
@@ -204,3 +207,175 @@ def render_process_explanation(name: str, info: ProcessInfo, *, target_console: 
         f"[bold yellow]Recommended action:[/bold yellow] {info.action_tip}"
     )
     c.print(Panel(body, title="[bold cyan]WhySlow Process Explainer[/bold cyan]", border_style="cyan", box=box.ROUNDED))
+
+
+def _startup_safety_styled(safety: str) -> Text:
+    if safety == "Safe to Disable":
+        return Text("Safe to Disable", style="bold green")
+    if safety == "Review":
+        return Text("Review", style="bold yellow")
+    return Text("Keep", style="bold red")
+
+
+def _impact_styled(impact: str) -> Text:
+    if impact == "High":
+        return Text("High", style="bold red")
+    if impact == "Medium":
+        return Text("Medium", style="bold yellow")
+    return Text("Low", style="bold green")
+
+
+def render_startup_report(audit: StartupAuditResult, *, target_console: Console | None = None) -> None:
+    """Render Windows Startup Impact Auditor table with safety & boot impact badges."""
+    c = target_console or console
+
+    c.print(
+        Panel(
+            f"[bold white]{audit.summary}[/bold white]\n"
+            "[dim]Tip: Safely disable an HKCU or Startup Folder entry with "
+            "[bold cyan]whyslow startup --disable \"<Name>\"[/bold cyan] (1-click undo via [bold cyan]whyslow undo --latest[/bold cyan]).[/dim]",
+            title=f"[bold cyan]WhySlow v{__version__}  |  Startup Impact Auditor[/bold cyan]",
+            border_style="cyan",
+            box=box.ROUNDED,
+        )
+    )
+
+    if not audit.items:
+        return
+
+    table = Table(
+        title=f"Startup Entries ({len(audit.items)} found)",
+        box=box.ROUNDED,
+        header_style="bold cyan",
+        show_lines=True,
+        expand=True,
+    )
+    table.add_column("Startup App", style="bold white", ratio=2)
+    table.add_column("Source", style="dim", no_wrap=True)
+    table.add_column("Impact", no_wrap=True)
+    table.add_column("Safety", no_wrap=True)
+    table.add_column("Plain-English Description", ratio=4)
+
+    for item in audit.items:
+        ro_tag = " [dim](read-only)[/dim]" if not item.can_disable else ""
+        app_cell = f"{item.friendly_name}\n[dim]{item.name}[/dim]{ro_tag}"
+        table.add_row(
+            app_cell,
+            item.source,
+            _impact_styled(item.impact),
+            _startup_safety_styled(item.safety),
+            item.description,
+        )
+
+    c.print(table)
+
+
+def render_snapshots_list(snapshots: list[SnapshotRecord], *, target_console: Console | None = None) -> None:
+    """Render recent reversible snapshots stored in `~/.whyslow/snapshots/`."""
+    c = target_console or console
+    if not snapshots:
+        c.print("[dim]No reversible snapshots found in ~/.whyslow/snapshots/.[/dim]")
+        return
+
+    table = Table(
+        title="WhySlow Reversible Snapshots",
+        box=box.ROUNDED,
+        header_style="bold cyan",
+        expand=True,
+    )
+    table.add_column("Snapshot ID", style="bold cyan", no_wrap=True)
+    table.add_column("Timestamp (UTC)", style="dim", no_wrap=True)
+    table.add_column("Target", style="bold white")
+    table.add_column("Action", style="magenta", no_wrap=True)
+    table.add_column("Status", no_wrap=True)
+
+    for snap in snapshots:
+        status = "[dim green]Restored[/dim green]" if snap.restored else "[bold yellow]Active (Can Undo)[/bold yellow]"
+        table.add_row(
+            snap.id,
+            snap.timestamp[:19].replace("T", " "),
+            snap.target_name,
+            snap.action_type,
+            status,
+        )
+
+    c.print(table)
+    c.print("[dim]Restore the latest snapshot with[/dim] [bold cyan]whyslow undo --latest[/bold cyan] [dim]or[/dim] [bold cyan]whyslow undo <id>[/bold cyan].")
+
+
+def render_network_report(net: NetworkDiagnostics, *, target_console: Console | None = None) -> None:
+    """Render 1-Click Network Doctor verdict, latency/DNS tables, throughput, and active processes."""
+    c = target_console or console
+
+    border = {"healthy": "green", "warning": "yellow", "critical": "red"}.get(net.status, "cyan")
+    status_badge = {
+        "healthy": "[bold green]HEALTHY[/bold green]",
+        "warning": "[bold yellow]NEEDS ATTENTION[/bold yellow]",
+        "critical": "[bold red]ISSUE DETECTED[/bold red]",
+    }.get(net.status, "[bold cyan]INFO[/bold cyan]")
+
+    summary_body = (
+        f"{status_badge}  [bold white]{net.verdict}[/bold white]\n\n"
+        f"[bold cyan]Live Throughput:[/bold cyan]  Down [bold green]{net.download_kbps:,.1f} KB/s[/bold green]   "
+        f"Up [bold magenta]{net.upload_kbps:,.1f} KB/s[/bold magenta]   "
+        f"[dim](checked in {net.duration_seconds:.2f}s)[/dim]"
+    )
+    c.print(
+        Panel(
+            summary_body,
+            title=f"[bold cyan]WhySlow v{__version__}  |  1-Click Network Doctor[/bold cyan]",
+            border_style=border,
+            box=box.ROUNDED,
+            padding=(1, 2),
+        )
+    )
+
+    # Ping + DNS comparison table
+    probe_table = Table(
+        title="Internet Latency & DNS Speed Comparison",
+        box=box.ROUNDED,
+        header_style="bold cyan",
+        expand=True,
+    )
+    probe_table.add_column("Check", style="bold white", ratio=2)
+    probe_table.add_column("Target", style="dim", no_wrap=True)
+    probe_table.add_column("Latency", justify="right", no_wrap=True)
+    probe_table.add_column("Status", no_wrap=True)
+
+    for p in net.pings:
+        lat = f"[bold green]{p.latency_ms:.1f} ms[/bold green]" if (p.reachable and p.latency_ms is not None) else "[bold red]Timeout[/bold red]"
+        st = "[green]Reachable[/green]" if p.reachable else f"[red]{p.error or 'Unreachable'}[/red]"
+        probe_table.add_row(f"Ping · {p.label}", p.target, lat, st)
+
+    for d in net.dns_probes:
+        if d.reachable and d.latency_ms is not None:
+            style = "bold green" if d.latency_ms < 60 else ("bold yellow" if d.latency_ms < 120 else "bold red")
+            lat = f"[{style}]{d.latency_ms:.1f} ms[/{style}]"
+            st = "[green]OK[/green]"
+        else:
+            lat = "[bold red]Failed[/bold red]"
+            st = f"[red]{d.error or 'Unreachable'}[/red]"
+        probe_table.add_row(f"DNS · {d.label}", d.resolver, lat, st)
+
+    c.print(probe_table)
+
+    if net.active_processes:
+        proc_table = Table(
+            title="Active Network-Heavy Processes",
+            box=box.SIMPLE_HEAVY,
+            header_style="bold magenta",
+            expand=True,
+        )
+        proc_table.add_column("Application", style="bold white", ratio=3)
+        proc_table.add_column("Process", style="dim", ratio=2)
+        proc_table.add_column("Established", justify="right", style="bold green", no_wrap=True)
+        proc_table.add_column("Total Sockets", justify="right", style="cyan", no_wrap=True)
+
+        for proc in net.active_processes:
+            proc_table.add_row(
+                proc.friendly_name,
+                proc.name,
+                str(proc.established),
+                str(proc.connections),
+            )
+        c.print(proc_table)

@@ -89,3 +89,47 @@ def test_render_and_write_liquid_glass_html_report(tmp_path: Path) -> None:
     out_file = write_html_report(tmp_path / "whyslow_report.html", snap, disk)
     assert out_file.is_file()
     assert out_file.stat().st_size > 4000
+
+
+def test_render_v2_report_includes_startup_and_network_cards() -> None:
+    from whyslow.network import DnsProbe, NetworkDiagnostics, NetworkProcess, PingProbe
+    from whyslow.startup import StartupAuditResult, StartupItem
+
+    snap = _sample_snapshot()
+    disk = _sample_disk()
+    startup = StartupAuditResult(
+        items=[
+            StartupItem(
+                name="Spotify",
+                command=r'"C:\Spotify\Spotify.exe"',
+                source="HKCU Run",
+                scope="user",
+                can_disable=True,
+                friendly_name="Spotify Desktop",
+                description="Music client auto-starting at login.",
+                safety="Safe to Disable",
+                impact="High",
+            )
+        ],
+        high_impact_count=1,
+        safe_to_disable_count=1,
+        summary="Found 1 startup item(s): 1 High-impact and 1 safely disableable.",
+    )
+    network = NetworkDiagnostics(
+        timestamp="2026-12-16T17:30:00+00:00",
+        verdict="Internet & DNS look healthy (18ms ping, 22ms DNS).",
+        status="healthy",
+        pings=[PingProbe("1.1.1.1", "Cloudflare (1.1.1.1)", 18.0, True)],
+        dns_probes=[DnsProbe("System Default", "System Default DNS", 22.0, True)],
+        download_kbps=125.0,
+        upload_kbps=40.0,
+        active_processes=[NetworkProcess("chrome.exe", "Google Chrome", 2, 10, 6)],
+        duration_seconds=0.65,
+    )
+
+    html_doc = render_html_report(snap, disk, startup, network)
+    assert "Startup Impact Auditor" in html_doc
+    assert "Spotify Desktop" in html_doc
+    assert "1-Click Network Doctor" in html_doc
+    assert "Internet &amp; DNS look healthy (18ms ping, 22ms DNS)." in html_doc
+    assert "125.0 KB/s" in html_doc

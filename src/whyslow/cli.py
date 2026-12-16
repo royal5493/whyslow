@@ -14,13 +14,19 @@ from rich.table import Table
 from whyslow import __version__
 from whyslow.cleaner import clean_items, load_history
 from whyslow.knowledge import explain_process
+from whyslow.network import run_network_diagnostics
 from whyslow.report import write_html_report
 from whyslow.scanner import DISK_CATEGORIES, scan_disk, scan_system
+from whyslow.snapshots import list_snapshots, restore_snapshot
+from whyslow.startup import disable_startup_item, scan_startup_items
 from whyslow.ui import (
     console,
     render_clean_report,
     render_disk_report,
+    render_network_report,
     render_process_explanation,
+    render_snapshots_list,
+    render_startup_report,
     render_system_report,
 )
 
@@ -165,6 +171,8 @@ def clean(
 def report(
     output: Path = typer.Option(Path("whyslow_report.html"), "--output", "-o", help="Output path for the Liquid Glass HTML report."),
     no_disk: bool = typer.Option(False, "--no-disk", help="Skip disk scan in the generated report."),
+    no_startup: bool = typer.Option(False, "--no-startup", help="Skip Startup Impact Auditor in the generated report."),
+    no_net: bool = typer.Option(False, "--no-net", help="Skip 1-Click Network Doctor in the generated report."),
     path: Optional[list[Path]] = typer.Option(None, "--path", "-p", help="Target directory to scan for the report."),
     stale_days: int = typer.Option(30, "--stale-days", min=1, help="Stale threshold in days for node_modules."),
     no_system_caches: bool = typer.Option(False, "--no-system-caches", help="Exclude global caches from disk scan."),
@@ -183,11 +191,103 @@ def report(
                 include_system_caches=not no_system_caches,
             )
 
-    written = write_html_report(output, sys_snap, disk_res)
+    startup_res = None
+    if not no_startup:
+        with console.status("[cyan]Auditing Windows startup items...[/cyan]", spinner="dots"):
+            startup_res = scan_startup_items()
+
+    net_res = None
+    if not no_net:
+        with console.status("[cyan]Running 1-Click Network Doctor...[/cyan]", spinner="dots"):
+            net_res = run_network_diagnostics()
+
+    written = write_html_report(output, sys_snap, disk_res, startup_res, net_res)
     console.print(f"[bold green]Liquid Glass diagnostic report written to:[/bold green] {written}")
 
     if open_browser:
         webbrowser.open(written.as_uri())
+
+
+@app.command()
+def startup(
+    disable: Optional[str] = typer.Option(
+        None,
+        "--disable",
+        "-d",
+        help="Safely disable an HKCU or Startup Folder item by name (saves a 1-click undo snapshot first).",
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON instead of Rich tables."),
+) -> None:
+    """Audit Windows startup apps with plain-English boot impact & safe reversible disabling."""
+    if disable:
+        ok, message, snap = disable_startup_item(disable)
+        if json_output:
+            print(json.dumps({"success": ok, "message": message, "snapshot": snap.to_dict() if snap else None}, indent=2))
+            if not ok:
+                raise typer.Exit(code=1)
+            return
+        if ok:
+            console.print(f"[bold green]Success:[/bold green] {message}")
+        else:
+            console.print(f"[bold red]Cannot disable:[/bold red] {message}")
+            raise typer.Exit(code=1)
+        return
+
+    with console.status("[cyan]Auditing Windows startup items (HKCU, HKLM, Startup Folder)...[/cyan]", spinner="dots"):
+        audit = scan_startup_items()
+
+    if json_output:
+        print(json.dumps(audit.to_dict(), indent=2))
+        return
+
+    render_startup_report(audit)
+
+
+@app.command()
+def undo(
+    snapshot_id: Optional[str] = typer.Argument(
+        None,
+        help="Snapshot ID to restore (omit to list recent snapshots).",
+    ),
+    latest: bool = typer.Option(
+        False,
+        "--latest",
+        "-l",
+        help="Restore the most recent un-restored snapshot.",
+    ),
+    snapshots_dir: Optional[Path] = typer.Option(None, "--snapshots-dir", hidden=True, help="Custom snapshots directory."),
+) -> None:
+    """List reversible snapshots or undo a previous startup disable / tweak."""
+    if not snapshot_id and not latest:
+        snaps = list_snapshots(snapshots_dir=snapshots_dir)
+        render_snapshots_list(snaps)
+        return
+
+    result = restore_snapshot(
+        snapshot_id=snapshot_id,
+        latest=latest,
+        snapshots_dir=snapshots_dir,
+    )
+    if result.success:
+        console.print(f"[bold green]Undo complete:[/bold green] {result.message}")
+    else:
+        console.print(f"[bold red]Undo failed:[/bold red] {result.message}")
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def net(
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON instead of Rich tables."),
+) -> None:
+    """Run 1-Click Network Doctor: ping latency, DNS benchmark, throughput & active processes."""
+    with console.status("[cyan]Running parallel ping, DNS benchmark & throughput checks...[/cyan]", spinner="dots"):
+        diag = run_network_diagnostics()
+
+    if json_output:
+        print(json.dumps(diag.to_dict(), indent=2))
+        return
+
+    render_network_report(diag)
 
 
 @app.command()
