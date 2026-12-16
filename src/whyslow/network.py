@@ -301,7 +301,15 @@ def build_network_verdict(
 ) -> tuple[str, NetworkStatus]:
     """Produce a plain-English Network Verdict and severity status."""
     reachable_pings = [p for p in pings if p.reachable and p.latency_ms is not None]
+    reachable_dns = [d for d in dns_probes if d.reachable and d.latency_ms is not None]
     if not reachable_pings:
+        if reachable_dns:
+            best_dns = min(reachable_dns, key=lambda d: d.latency_ms or 9999.0)
+            return (
+                f"ICMP ping timed out (likely blocked by a firewall or VPN), but DNS resolved via "
+                f"{best_dns.resolver} in {best_dns.latency_ms:.0f}ms — internet is reachable.",
+                "warning",
+            )
         return (
             "No internet connectivity detected — check Wi-Fi, Ethernet cable, or router.",
             "critical",

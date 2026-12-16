@@ -767,6 +767,28 @@ def render_html_report(
       white-space: nowrap;
     }}
     .num-col {{ white-space: nowrap; }}
+    .glossary-grid {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+    }}
+    .glossary-item {{
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 16px;
+      padding: 14px 16px;
+    }}
+    .glossary-term {{
+      font-weight: 700;
+      font-size: 13.5px;
+      color: var(--accent-cyan);
+      margin-bottom: 4px;
+    }}
+    .glossary-def {{
+      font-size: 12.5px;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }}
     code {{
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 12px;
@@ -879,6 +901,37 @@ def render_html_report(
     {network_section_html}
 
     {hardware_section_html}
+
+    <section class="glass-card section-block">
+      <div class="section-header">
+        <div>
+          <h2>What Do These Terms Mean?</h2>
+          <p class="muted">Plain-English glossary for anyone new to PC diagnostics.</p>
+        </div>
+      </div>
+      <div class="glossary-grid">
+        <div class="glossary-item">
+          <div class="glossary-term">CPU (Processor)</div>
+          <div class="glossary-def">Your computer&apos;s brain that runs calculations; when it stays near 100%, apps and clicks feel laggy.</div>
+        </div>
+        <div class="glossary-item">
+          <div class="glossary-term">RAM (Memory)</div>
+          <div class="glossary-def">Your PC&apos;s short-term workbench for open apps and browser tabs; when it fills up, switching windows slows down.</div>
+        </div>
+        <div class="glossary-item">
+          <div class="glossary-term">SSD SMART</div>
+          <div class="glossary-def">A built-in self-check inside your storage drive that warns you early if the drive is getting hot or wearing out.</div>
+        </div>
+        <div class="glossary-item">
+          <div class="glossary-term">DNS</div>
+          <div class="glossary-def">The internet&apos;s phonebook that turns website names like google.com into server addresses; slow DNS makes pages hesitate before loading.</div>
+        </div>
+        <div class="glossary-item">
+          <div class="glossary-term">Startup Items</div>
+          <div class="glossary-def">Apps that launch automatically the moment you turn on your PC, which can slow down boot time and use memory in the background.</div>
+        </div>
+      </div>
+    </section>
 
     <footer>
       Generated locally by <strong>WhySlow v{_esc(__version__)}</strong> &middot; 100% offline &amp; privacy-first &middot; Zero telemetry.

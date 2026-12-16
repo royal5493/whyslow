@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import sys
+
 from rich import box
 from rich.console import Console
+from rich.markup import escape as markup_escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -17,7 +20,51 @@ from whyslow.scanner import DiskScanResult, SystemSnapshot
 from whyslow.snapshots import SnapshotRecord
 from whyslow.startup import StartupAuditResult
 
+
+def _ensure_safe_stdio() -> None:
+    """Prevent UnicodeEncodeError on legacy Windows consoles (CP437/CP1252)."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(errors="replace")
+            except (OSError, ValueError):
+                pass
+
+
+_ensure_safe_stdio()
 console = Console()
+
+_ASCII_FALLBACKS = str.maketrans(
+    {
+        "\u2014": "--",  # em dash
+        "\u2013": "-",   # en dash
+        "\u00b7": "|",   # middle dot
+        "\u2022": "*",   # bullet
+        "\u2026": "...", # ellipsis
+        "\u00b0": " deg ",  # degree sign
+    }
+)
+
+
+def console_supports_utf8(target_console: Console | None = None) -> bool:
+    """Return True if the target console encoding is UTF-8."""
+    c = target_console or console
+    enc = (getattr(c, "encoding", None) or "").lower()
+    return enc.startswith("utf")
+
+
+def _safe_str(value: object, target_console: Console | None = None) -> str:
+    """Normalize text for safe rendering on both UTF-8 and legacy Windows CP437/CP1252 consoles."""
+    text = str(value)
+    if not console_supports_utf8(target_console):
+        text = text.translate(_ASCII_FALLBACKS)
+    return text
+
+
+def _esc(value: object, target_console: Console | None = None) -> str:
+    """Escape Rich markup tags and normalize Unicode for the target console."""
+    return markup_escape(_safe_str(value, target_console))
 
 
 def _safety_styled(safety: str) -> Text:
@@ -50,16 +97,16 @@ def render_system_report(snapshot: SystemSnapshot, *, target_console: Console | 
     header = Text()
     header.append(f"WhySlow v{__version__}  ", style="bold cyan")
     header.append("|  ", style="dim")
-    header.append(f"{snapshot.hostname} ({snapshot.os_name})  ", style="bold white")
+    header.append(f"{_safe_str(snapshot.hostname, c)} ({_safe_str(snapshot.os_name, c)})  ", style="bold white")
     header.append("|  ", style="dim")
     header.append_text(score_text)
 
     stats = (
         f"[bold cyan]CPU:[/bold cyan] {snapshot.cpu_percent:.1f}% ({snapshot.cpu_cores_logical} cores)   "
         f"[bold magenta]RAM:[/bold magenta] {snapshot.ram_used_gb:.2f}/{snapshot.ram_total_gb:.2f} GB ({snapshot.ram_percent:.1f}%)   "
-        f"[bold blue]Disk ({snapshot.disk_mount}):[/bold blue] {snapshot.disk_used_gb:.1f}/{snapshot.disk_total_gb:.1f} GB ({snapshot.disk_percent:.1f}%)   "
+        f"[bold blue]Disk ({_esc(snapshot.disk_mount, c)}):[/bold blue] {snapshot.disk_used_gb:.1f}/{snapshot.disk_total_gb:.1f} GB ({snapshot.disk_percent:.1f}%)   "
         f"[dim]Uptime: {snapshot.uptime_hours:.1f}h[/dim]\n\n"
-        f"[bold white]Diagnosis:[/bold white] {snapshot.bottleneck_summary}"
+        f"[bold white]Diagnosis:[/bold white] {_esc(snapshot.bottleneck_summary, c)}"
     )
 
     c.print(Panel(stats, title=header, border_style="cyan", box=box.ROUNDED, padding=(1, 2)))
@@ -79,13 +126,13 @@ def render_system_report(snapshot: SystemSnapshot, *, target_console: Console | 
 
     for proc in snapshot.top_processes:
         inst = f" [dim]x{proc.instances}[/dim]" if proc.instances > 1 else ""
-        proc_cell = f"{proc.friendly_name}{inst}\n[dim]{proc.name} ({proc.category})[/dim]"
+        proc_cell = f"{_esc(proc.friendly_name, c)}{inst}\n[dim]{_esc(proc.name, c)} ({_esc(proc.category, c)})[/dim]"
         ram_cell = f"{proc.memory_mb:,.0f} MB\n[dim]{proc.memory_percent:.1f}%[/dim]"
         cpu_cell = f"{proc.cpu_percent:.1f}%"
         explain_cell = (
-            f"{proc.what_it_is}\n"
-            f"[dim]Why:[/dim] {proc.why_hungry}\n"
-            f"[cyan]Tip:[/cyan] {proc.action_tip}"
+            f"{_esc(proc.what_it_is, c)}\n"
+            f"[dim]Why:[/dim] {_esc(proc.why_hungry, c)}\n"
+            f"[cyan]Tip:[/cyan] {_esc(proc.action_tip, c)}"
         )
         table.add_row(proc_cell, ram_cell, cpu_cell, _safety_styled(proc.safety), explain_cell)
 
@@ -99,7 +146,10 @@ def render_disk_report(disk: DiskScanResult, *, target_console: Console | None =
     if not disk.categories:
         c.print(
             Panel(
-                f"Scanned {len(disk.scanned_roots)} root(s) in {disk.duration_seconds:.2f}s — no hidden GB space hogs found!",
+                _safe_str(
+                    f"Scanned {len(disk.scanned_roots)} root(s) in {disk.duration_seconds:.2f}s — no hidden GB space hogs found!",
+                    c,
+                ),
                 title="[bold green]Deep Disk Space Scanner[/bold green]",
                 border_style="green",
                 box=box.ROUNDED,
@@ -122,12 +172,12 @@ def render_disk_report(disk: DiskScanResult, *, target_console: Console | None =
 
     for cat in disk.categories:
         table.add_row(
-            cat.label,
-            cat.category,
+            _esc(cat.label, c),
+            _esc(cat.category, c),
             str(cat.item_count),
             cat.size_human,
             _disk_safety_styled(cat.safety),
-            cat.description,
+            _esc(cat.description, c),
         )
 
     c.print(table)
@@ -143,7 +193,7 @@ def render_disk_report(disk: DiskScanResult, *, target_console: Console | None =
     top_table.add_column("Path", style="white", overflow="fold")
 
     for item in disk.items[:8]:
-        top_table.add_row(item.size_human, item.category, item.path)
+        top_table.add_row(item.size_human, _esc(item.category, c), _esc(item.path, c))
 
     c.print(top_table)
     c.print(
@@ -185,14 +235,14 @@ def render_clean_report(report: CleanReport, *, target_console: Console | None =
 
         table.add_row(
             f"[{style}]{rec.status}[/{style}]",
-            rec.category,
+            _esc(rec.category, c),
             format_bytes(size_bytes),
-            rec.path,
-            rec.message,
+            _esc(rec.path, c),
+            _esc(rec.message, c),
         )
 
     c.print(table)
-    c.print(f"[dim]Action snapshot logged to:[/dim] {report.history_path}")
+    c.print(f"[dim]Action snapshot logged to:[/dim] {_esc(report.history_path, c)}")
     if is_dry and report.records:
         c.print("[yellow]No files were deleted.[/yellow] Re-run with [bold]--apply[/bold] to execute.")
 
@@ -201,11 +251,11 @@ def render_process_explanation(name: str, info: ProcessInfo, *, target_console: 
     """Render a standalone plain-English explanation card for a single process."""
     c = target_console or console
     body = (
-        f"[bold white]{info.friendly_name}[/bold white] [dim]({name} | {info.category})[/dim]\n\n"
-        f"[bold cyan]What it is:[/bold cyan] {info.what_it_is}\n"
-        f"[bold magenta]Why it uses resources:[/bold magenta] {info.why_hungry}\n"
+        f"[bold white]{_esc(info.friendly_name, c)}[/bold white] [dim]({_esc(name, c)} | {_esc(info.category, c)})[/dim]\n\n"
+        f"[bold cyan]What it is:[/bold cyan] {_esc(info.what_it_is, c)}\n"
+        f"[bold magenta]Why it uses resources:[/bold magenta] {_esc(info.why_hungry, c)}\n"
         f"[bold green]Safety:[/bold green] {info.safety.upper()}\n"
-        f"[bold yellow]Recommended action:[/bold yellow] {info.action_tip}"
+        f"[bold yellow]Recommended action:[/bold yellow] {_esc(info.action_tip, c)}"
     )
     c.print(Panel(body, title="[bold cyan]WhySlow Process Explainer[/bold cyan]", border_style="cyan", box=box.ROUNDED))
 
@@ -259,13 +309,13 @@ def render_startup_report(audit: StartupAuditResult, *, target_console: Console 
 
     for item in audit.items:
         ro_tag = " [dim](read-only)[/dim]" if not item.can_disable else ""
-        app_cell = f"{item.friendly_name}\n[dim]{item.name}[/dim]{ro_tag}"
+        app_cell = f"{_esc(item.friendly_name, c)}\n[dim]{_esc(item.name, c)}[/dim]{ro_tag}"
         table.add_row(
             app_cell,
-            item.source,
+            _esc(item.source, c),
             _impact_styled(item.impact),
             _startup_safety_styled(item.safety),
-            item.description,
+            _esc(item.description, c),
         )
 
     c.print(table)
@@ -316,7 +366,7 @@ def render_network_report(net: NetworkDiagnostics, *, target_console: Console | 
     }.get(net.status, "[bold cyan]INFO[/bold cyan]")
 
     summary_body = (
-        f"{status_badge}  [bold white]{net.verdict}[/bold white]\n\n"
+        f"{status_badge}  [bold white]{_esc(net.verdict, c)}[/bold white]\n\n"
         f"[bold cyan]Live Throughput:[/bold cyan]  Down [bold green]{net.download_kbps:,.1f} KB/s[/bold green]   "
         f"Up [bold magenta]{net.upload_kbps:,.1f} KB/s[/bold magenta]   "
         f"[dim](checked in {net.duration_seconds:.2f}s)[/dim]"
@@ -343,10 +393,11 @@ def render_network_report(net: NetworkDiagnostics, *, target_console: Console | 
     probe_table.add_column("Latency", justify="right", no_wrap=True)
     probe_table.add_column("Status", no_wrap=True)
 
+    sep = "·" if console_supports_utf8(c) else "-"
     for p in net.pings:
         lat = f"[bold green]{p.latency_ms:.1f} ms[/bold green]" if (p.reachable and p.latency_ms is not None) else "[bold red]Timeout[/bold red]"
-        st = "[green]Reachable[/green]" if p.reachable else f"[red]{p.error or 'Unreachable'}[/red]"
-        probe_table.add_row(f"Ping · {p.label}", p.target, lat, st)
+        st = "[green]Reachable[/green]" if p.reachable else f"[red]{_esc(p.error or 'Unreachable', c)}[/red]"
+        probe_table.add_row(f"Ping {sep} {_esc(p.label, c)}", _esc(p.target, c), lat, st)
 
     for d in net.dns_probes:
         if d.reachable and d.latency_ms is not None:
@@ -355,8 +406,8 @@ def render_network_report(net: NetworkDiagnostics, *, target_console: Console | 
             st = "[green]OK[/green]"
         else:
             lat = "[bold red]Failed[/bold red]"
-            st = f"[red]{d.error or 'Unreachable'}[/red]"
-        probe_table.add_row(f"DNS · {d.label}", d.resolver, lat, st)
+            st = f"[red]{_esc(d.error or 'Unreachable', c)}[/red]"
+        probe_table.add_row(f"DNS {sep} {_esc(d.label, c)}", _esc(d.resolver, c), lat, st)
 
     c.print(probe_table)
 
@@ -405,8 +456,8 @@ def render_hardware_report(hw: HardwareHealthReport, *, target_console: Console 
     }.get(hw.overall_status, "[bold cyan]INFO[/bold cyan]")
 
     summary_body = (
-        f"{badge}  [bold white]{hw.summary}[/bold white]\n"
-        f"[dim]OS: {hw.os_name}  |  Checked in {hw.duration_seconds:.2f}s[/dim]"
+        f"{badge}  [bold white]{_esc(hw.summary, c)}[/bold white]\n"
+        f"[dim]OS: {_esc(hw.os_name, c)}  |  Checked in {hw.duration_seconds:.2f}s[/dim]"
     )
     c.print(
         Panel(
@@ -433,12 +484,12 @@ def render_hardware_report(hw: HardwareHealthReport, *, target_console: Console 
     overview.add_row(
         "Laptop Battery",
         _hw_verdict_styled(hw.battery.verdict),
-        hw.battery.details,
+        _esc(hw.battery.details, c),
     )
     overview.add_row(
         "CPU Frequency & Thermals",
         _hw_verdict_styled(hw.cpu_thermal.verdict),
-        hw.cpu_thermal.details,
+        _esc(hw.cpu_thermal.details, c),
     )
     c.print(overview)
 
@@ -459,16 +510,18 @@ def render_hardware_report(hw: HardwareHealthReport, *, target_console: Console 
         disk_table.add_column("Power-On", justify="right", no_wrap=True)
         disk_table.add_column("Verdict", no_wrap=True)
 
+        dash = "—" if console_supports_utf8(c) else "-"
+        deg = "°C" if console_supports_utf8(c) else "C"
         for d in hw.disks:
-            size_str = f"{d.size_gb:,.1f} GB" if d.size_gb is not None else "—"
-            temp_str = f"{d.temperature_c}°C" if d.temperature_c is not None else "[dim]—[/dim]"
-            wear_str = f"{d.wear_percent}%" if d.wear_percent is not None else "[dim]—[/dim]"
-            poh_str = f"{d.power_on_hours:,}h" if d.power_on_hours is not None else "[dim]—[/dim]"
+            size_str = f"{d.size_gb:,.1f} GB" if d.size_gb is not None else dash
+            temp_str = f"{d.temperature_c}{deg}" if d.temperature_c is not None else f"[dim]{dash}[/dim]"
+            wear_str = f"{d.wear_percent}%" if d.wear_percent is not None else f"[dim]{dash}[/dim]"
+            poh_str = f"{d.power_on_hours:,}h" if d.power_on_hours is not None else f"[dim]{dash}[/dim]"
             disk_table.add_row(
-                d.name,
-                d.media_type,
+                _esc(d.name, c),
+                _esc(d.media_type, c),
                 size_str,
-                f"{d.health_status} ({d.operational_status})",
+                f"{_esc(d.health_status, c)} ({_esc(d.operational_status, c)})",
                 temp_str,
                 wear_str,
                 poh_str,
@@ -477,3 +530,72 @@ def render_hardware_report(hw: HardwareHealthReport, *, target_console: Console 
         c.print(disk_table)
     else:
         c.print("[dim]No physical disk SMART telemetry available on this platform/privilege level.[/dim]")
+
+
+def render_quick_summary(
+    snapshot: SystemSnapshot,
+    disk: DiskScanResult | None = None,
+    *,
+    target_console: Console | None = None,
+) -> None:
+    """Render a jargon-free, beginner-friendly plain-English PC checkup."""
+    c = target_console or console
+    score_style = _score_style(snapshot.health_score)
+
+    if snapshot.health_score >= 80:
+        mood = "Your PC is running smoothly right now."
+    elif snapshot.health_score >= 55:
+        mood = "Your PC is working moderately hard and may feel a bit sluggish."
+    else:
+        mood = "Your PC is under heavy load right now, which can make apps feel slow."
+
+    lines: list[str] = [
+        f"[{score_style}]Your PC health is {snapshot.health_score}/100 ({snapshot.health_status}).[/{score_style}] {mood}",
+        "",
+        "[bold cyan]Top 3 things using memory right now:[/bold cyan]",
+    ]
+
+    top3 = snapshot.top_processes[:3]
+    if top3:
+        for idx, proc in enumerate(top3, start=1):
+            mem_str = f"{proc.memory_mb / 1024:.2f} GB" if proc.memory_mb >= 1024 else f"{proc.memory_mb:,.0f} MB"
+            if proc.safety == "safe":
+                hint = "safe to close if you aren't using it"
+            elif proc.safety == "caution":
+                hint = "save your work before closing"
+            else:
+                hint = "essential Windows/system part -- leave running"
+            lines.append(f"  {idx}. [bold white]{_esc(proc.friendly_name, c)}[/bold white] -- {mem_str} ({hint})")
+    else:
+        lines.append("  No heavy apps detected right now.")
+
+    lines.append("")
+    lines.append("[bold cyan]Junk & temporary space you can safely free:[/bold cyan]")
+    if disk is None:
+        lines.append("  Disk scan was skipped (`--no-disk`). Run [bold]whyslow quick[/bold] without `--no-disk` to check reclaimable space.")
+    elif disk.total_bytes > 0:
+        lines.append(
+            f"  You can safely free about [bold green]{disk.total_human}[/bold green] across "
+            f"{len(disk.items)} old cache/temporary item(s)."
+        )
+    else:
+        lines.append("  [bold green]0 B[/bold green] -- your folders already look clean!")
+
+    lines.append(
+        "  [dim]Safety promise: Nothing is deleted unless you explicitly type[/dim] [bold yellow]whyslow clean --apply[/bold yellow][dim].[/dim]"
+    )
+    lines.append("")
+    lines.append("[bold cyan]Helpful next steps (copy and paste any one):[/bold cyan]")
+    lines.append("  * [bold]whyslow report --open[/bold]   -- Open an easy-to-read visual report in your web browser")
+    lines.append("  * [bold]whyslow clean --dry-run[/bold] -- Preview exactly which junk files can be removed (deletes nothing)")
+    lines.append("  * [bold]whyslow startup[/bold]         -- See which apps slow down your PC when you turn it on")
+
+    c.print(
+        Panel(
+            "\n".join(lines),
+            title=f"[bold cyan]WhySlow v{__version__}  |  Quick Plain-English Checkup[/bold cyan]",
+            border_style="cyan",
+            box=box.ROUNDED,
+            padding=(1, 2),
+        )
+    )

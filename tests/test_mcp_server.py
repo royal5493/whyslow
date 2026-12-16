@@ -112,3 +112,31 @@ def test_mcp_real_diagnose_system_call() -> None:
     payload = json.loads(res["content"][0]["text"])
     assert payload["ram_total_gb"] > 0
     assert len(payload["top_processes"]) <= 3
+
+
+def test_mcp_malformed_params_and_invalid_tool_arguments() -> None:
+    reqs = [
+        # Non-object JSON-RPC payload
+        json.dumps([1, 2, 3]),
+        # Non-dict params
+        json.dumps({"jsonrpc": "2.0", "id": 20, "method": "tools/call", "params": ["bad"]}),
+        # Missing tool name
+        json.dumps({"jsonrpc": "2.0", "id": 21, "method": "tools/call", "params": {}}),
+        # Non-dict arguments
+        json.dumps({"jsonrpc": "2.0", "id": 22, "method": "tools/call", "params": {"name": "diagnose_system", "arguments": "bad"}}),
+        # Invalid top_n type -> handled cleanly as isError: True
+        json.dumps({"jsonrpc": "2.0", "id": 23, "method": "tools/call", "params": {"name": "diagnose_system", "arguments": {"top_n": "not-an-int"}}}),
+        # Bare string paths instead of list -> handled cleanly as isError: True
+        json.dumps({"jsonrpc": "2.0", "id": 24, "method": "tools/call", "params": {"name": "scan_disk_bloat", "arguments": {"paths": "C:\\Users"}}}),
+        # Null optional args -> gracefully defaults
+        json.dumps({"jsonrpc": "2.0", "id": 25, "method": "tools/call", "params": {"name": "diagnose_system", "arguments": {"top_n": None, "sample_interval": 0.05}}}),
+    ]
+    responses, _ = _run_stdio_session(reqs)
+    assert len(responses) == 7
+    assert responses[0]["error"]["code"] == -32600
+    assert responses[1]["error"]["code"] == -32602
+    assert responses[2]["error"]["code"] == -32602
+    assert responses[3]["error"]["code"] == -32602
+    assert responses[4]["result"]["isError"] is True
+    assert responses[5]["result"]["isError"] is True
+    assert responses[6]["result"]["isError"] is False

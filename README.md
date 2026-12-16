@@ -2,6 +2,8 @@
 
 <div align="center">
 
+<img src="assets/logo.jpg" width="84" alt="WhySlow Logo" />
+
 # WhySlow
 
 **1-Command "Why Is My PC Slow?" Doctor, Hardware Health Monitor & Local MCP Server**
@@ -43,9 +45,35 @@ flowchart LR
 
 ## Quick Start
 
+<details>
+<summary><strong>New to GitHub or Terminals? Beginner's 3-Step Guide</strong></summary>
+
+No coding experience needed — and **WhySlow never deletes anything** unless you explicitly ask it to.
+
+1. **Open your computer's Terminal:**
+   - **Windows:** Press the **Windows key**, type `PowerShell`, and press **Enter**.
+   - **Mac:** Press **Command + Space**, type `Terminal`, and press **Enter**.
+2. **Run a 1-second plain-English checkup:**
+   Copy and paste this command, then press **Enter**:
+   ```bash
+   uvx whyslow quick
+   ```
+   *(If your computer says `uvx` is not recognized, install `uv` first in 10 seconds from [docs.astral.sh/uv](https://docs.astral.sh/uv/), or use `pip install whyslow`.)*
+3. **Open a visual report in your web browser:**
+   ```bash
+   uvx whyslow report --open
+   ```
+   This opens an easy-to-read report page with a **"What Do These Terms Mean?"** guide at the bottom. Nothing on your PC is changed or deleted.
+
+</details>
+
 ### 1-Command Run (No Install Required)
 
 ```bash
+# Friendly beginner checkup
+uvx whyslow quick
+
+# Full bottleneck + disk scan
 uvx whyslow
 ```
 
@@ -67,6 +95,7 @@ python -m whyslow scan
 
 | Feature | Command | What It Does |
 | :--- | :--- | :--- |
+| **Beginner Quick Checkup** | `whyslow quick` | Jargon-free plain-English summary: your PC health score, top 3 memory users, how much junk space you can safely free, and a guarantee that nothing is deleted unless you pass `--apply` (supports `--json`). |
 | **Plain-English Bottleneck Doctor** | `whyslow` / `whyslow scan` | Inspects live CPU, RAM, and Disk via `psutil`, groups multi-process apps, and explains **70+ Windows, macOS & Linux processes** from curated YAML rulesets (`~/.whyslow/rules/*.yaml` auto-loaded). |
 | **Hardware Health & Thermals** | `whyslow health` | Checks **laptop battery wear %** (`ROOT\WMI` design vs full-charged capacity & cycle count), **SSD/HDD SMART health & temperature**, and **CPU frequency/thermal throttling** (supports `--json`). |
 | **Stdio MCP Server** | `whyslow mcp` | Zero-extra-dependency JSON-RPC 2.0 Stdio MCP server (`2024-11-05`) exposing 5 read-only diagnostic tools to Antigravity, Claude Code, and Cursor. |

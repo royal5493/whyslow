@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import webbrowser
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
 import typer
 from rich import box
@@ -23,11 +24,13 @@ from whyslow.snapshots import list_snapshots, restore_snapshot
 from whyslow.startup import disable_startup_item, scan_startup_items
 from whyslow.ui import (
     console,
+    console_supports_utf8,
     render_clean_report,
     render_disk_report,
     render_hardware_report,
     render_network_report,
     render_process_explanation,
+    render_quick_summary,
     render_snapshots_list,
     render_startup_report,
     render_system_report,
@@ -36,9 +39,29 @@ from whyslow.ui import (
 app = typer.Typer(
     name="whyslow",
     help="1-Command 'Why Is My PC Slow?' Doctor & Safe Reversible Disk/RAM Optimizer.",
+    epilog=(
+        "Examples:\n"
+        "  whyslow quick                   Friendly plain-English checkup (great for beginners)\n"
+        "  whyslow scan --no-disk --json   Instant CPU/RAM JSON for scripts, jq & PowerShell\n"
+        "  whyslow report --open           Generate Liquid Glass HTML report & open in browser\n"
+        "  whyslow startup --json          Audit Windows startup apps as JSON\n"
+        "  whyslow net --json              Run ping, DNS & throughput diagnostics as JSON\n"
+        "  whyslow health --json           Check battery wear, SSD SMART & CPU thermals as JSON"
+    ),
     no_args_is_help=False,
     add_completion=False,
 )
+
+
+@contextlib.contextmanager
+def _status(message: str, *, silent: bool = False) -> Iterator[None]:
+    """Show a Rich spinner only when not emitting machine-readable JSON."""
+    if silent:
+        yield
+        return
+    spinner = "dots" if console_supports_utf8(console) else "line"
+    with console.status(message, spinner=spinner):
+        yield
 
 
 def _version_callback(value: bool) -> None:
@@ -65,6 +88,43 @@ def main(
 
 
 @app.command()
+def quick(
+    no_disk: bool = typer.Option(False, "--no-disk", help="Skip the disk space check for an instant 1-second summary."),
+    path: Optional[list[Path]] = typer.Option(None, "--path", "-p", help="Optional folder to check for reclaimable junk."),
+    stale_days: int = typer.Option(30, "--stale-days", min=1, help="Days untouched before old folders are flagged."),
+    no_system_caches: bool = typer.Option(False, "--no-system-caches", help="Skip scanning global OS/package caches."),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON instead of the friendly card."),
+) -> None:
+    """Beginner-friendly, jargon-free PC health checkup (never deletes anything)."""
+    with _status("[cyan]Checking your PC health...[/cyan]", silent=json_output):
+        sys_snap = scan_system(top_n=5)
+
+    disk_res = None
+    if not no_disk:
+        with _status("[cyan]Checking how much junk space can be safely freed...[/cyan]", silent=json_output):
+            disk_res = scan_disk(
+                roots=path,
+                stale_days=stale_days,
+                include_system_caches=not no_system_caches,
+            )
+
+    if json_output:
+        payload = {
+            "health_score": sys_snap.health_score,
+            "health_status": sys_snap.health_status,
+            "summary": sys_snap.bottleneck_summary,
+            "top_memory_apps": [p.to_dict() for p in sys_snap.top_processes[:3]],
+            "reclaimable_bytes": disk_res.total_bytes if disk_res else None,
+            "reclaimable_human": disk_res.total_human if disk_res else None,
+            "safe_note": "Nothing is deleted unless you explicitly type `whyslow clean --apply`.",
+        }
+        print(json.dumps(payload, indent=2))
+        return
+
+    render_quick_summary(sys_snap, disk_res)
+
+
+@app.command()
 def scan(
     no_disk: bool = typer.Option(False, "--no-disk", help="Skip the deep disk space scan (instant CPU/RAM check)."),
     path: Optional[list[Path]] = typer.Option(
@@ -79,12 +139,12 @@ def scan(
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON instead of Rich tables."),
 ) -> None:
     """Diagnose live CPU/RAM bottlenecks in plain English and scan for hidden disk space hogs."""
-    with console.status("[cyan]Sampling live CPU, RAM, and top processes...[/cyan]", spinner="dots"):
+    with _status("[cyan]Sampling live CPU, RAM, and top processes...[/cyan]", silent=json_output):
         sys_snap = scan_system(top_n=top)
 
     disk_res = None
     if not no_disk:
-        with console.status("[cyan]Scanning developer caches and stale folders...[/cyan]", spinner="dots"):
+        with _status("[cyan]Scanning developer caches and stale folders...[/cyan]", silent=json_output):
             disk_res = scan_disk(
                 roots=path,
                 stale_days=stale_days,
@@ -133,7 +193,7 @@ def clean(
 
     effective_dry_run = False if apply else dry_run
 
-    with console.status("[cyan]Scanning reclaimable targets...[/cyan]", spinner="dots"):
+    with _status("[cyan]Scanning reclaimable targets...[/cyan]"):
         disk_res = scan_disk(
             roots=path,
             stale_days=stale_days,
@@ -183,12 +243,12 @@ def report(
     open_browser: bool = typer.Option(False, "--open", help="Automatically open the generated report in your default browser."),
 ) -> None:
     """Generate a Liquid Glass transparent HTML diagnostic report (`whyslow_report.html`)."""
-    with console.status("[cyan]Collecting live system diagnostics...[/cyan]", spinner="dots"):
+    with _status("[cyan]Collecting live system diagnostics...[/cyan]"):
         sys_snap = scan_system(top_n=12)
 
     disk_res = None
     if not no_disk:
-        with console.status("[cyan]Scanning disk for reclaimable space...[/cyan]", spinner="dots"):
+        with _status("[cyan]Scanning disk for reclaimable space...[/cyan]"):
             disk_res = scan_disk(
                 roots=path,
                 stale_days=stale_days,
@@ -197,17 +257,17 @@ def report(
 
     startup_res = None
     if not no_startup:
-        with console.status("[cyan]Auditing Windows startup items...[/cyan]", spinner="dots"):
+        with _status("[cyan]Auditing Windows startup items...[/cyan]"):
             startup_res = scan_startup_items()
 
     net_res = None
     if not no_net:
-        with console.status("[cyan]Running 1-Click Network Doctor...[/cyan]", spinner="dots"):
+        with _status("[cyan]Running 1-Click Network Doctor...[/cyan]"):
             net_res = run_network_diagnostics()
 
     hw_res = None
     if not no_health:
-        with console.status("[cyan]Checking battery wear, SSD SMART & CPU thermals...[/cyan]", spinner="dots"):
+        with _status("[cyan]Checking battery wear, SSD SMART & CPU thermals...[/cyan]"):
             hw_res = run_hardware_health_check()
 
     written = write_html_report(output, sys_snap, disk_res, startup_res, net_res, hw_res)
@@ -242,7 +302,7 @@ def startup(
             raise typer.Exit(code=1)
         return
 
-    with console.status("[cyan]Auditing Windows startup items (HKCU, HKLM, Startup Folder)...[/cyan]", spinner="dots"):
+    with _status("[cyan]Auditing Windows startup items (HKCU, HKLM, Startup Folder)...[/cyan]", silent=json_output):
         audit = scan_startup_items()
 
     if json_output:
@@ -289,7 +349,7 @@ def net(
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON instead of Rich tables."),
 ) -> None:
     """Run 1-Click Network Doctor: ping latency, DNS benchmark, throughput & active processes."""
-    with console.status("[cyan]Running parallel ping, DNS benchmark & throughput checks...[/cyan]", spinner="dots"):
+    with _status("[cyan]Running parallel ping, DNS benchmark & throughput checks...[/cyan]", silent=json_output):
         diag = run_network_diagnostics()
 
     if json_output:
@@ -304,7 +364,7 @@ def health(
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON instead of Rich tables."),
 ) -> None:
     """Check laptop battery wear health, SSD/HDD SMART status, and CPU thermal/frequency throttling."""
-    with console.status("[cyan]Inspecting battery wear, SSD health & CPU frequency/thermals...[/cyan]", spinner="dots"):
+    with _status("[cyan]Inspecting battery wear, SSD health & CPU frequency/thermals...[/cyan]", silent=json_output):
         report_data = run_hardware_health_check()
 
     if json_output:

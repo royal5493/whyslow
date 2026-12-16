@@ -148,8 +148,11 @@ def load_snapshot(
     snapshots_dir: Path | None = None,
 ) -> SnapshotRecord | None:
     """Load a single snapshot by its ID (supports prefix match if unambiguous)."""
+    cleaned_id = snapshot_id.strip()
+    if not cleaned_id or "/" in cleaned_id or "\\" in cleaned_id or ".." in cleaned_id:
+        return None
     base = snapshots_dir or DEFAULT_SNAPSHOTS_DIR
-    exact = _snapshot_path(snapshot_id, base)
+    exact = _snapshot_path(cleaned_id, base)
     if exact.is_file():
         try:
             return SnapshotRecord.from_dict(json.loads(exact.read_text(encoding="utf-8")))
@@ -157,7 +160,7 @@ def load_snapshot(
             return None
 
     # Allow short prefix match for convenience
-    matches = [s for s in list_snapshots(snapshots_dir=base) if s.id.startswith(snapshot_id)]
+    matches = [s for s in list_snapshots(snapshots_dir=base) if s.id.startswith(cleaned_id)]
     if len(matches) == 1:
         return matches[0]
     return None

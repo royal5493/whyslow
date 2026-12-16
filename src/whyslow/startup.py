@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -636,7 +637,7 @@ def disable_startup_item(
             snapshot.payload["backup_path"] = str(final_backup)
             # Re-save snapshot with final backup path
             (snap_dir / f"{snapshot.id}.json").write_text(
-                __import__("json").dumps(snapshot.to_dict(), indent=2),
+                json.dumps(snapshot.to_dict(), indent=2),
                 encoding="utf-8",
             )
             orig.unlink()

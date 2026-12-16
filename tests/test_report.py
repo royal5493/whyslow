@@ -189,3 +189,70 @@ def test_render_v3_report_includes_hardware_health_card() -> None:
     assert "89.4%" in html_doc
     assert "NVMe Samsung 990 PRO" in html_doc
     assert "2,800 MHz" in html_doc
+    assert "What Do These Terms Mean?" in html_doc
+    assert "SSD SMART" in html_doc
+    assert "Startup Items" in html_doc
+
+
+def test_report_html_escapes_untrusted_strings() -> None:
+    from whyslow.hardware import BatteryHealth, CpuThermalHealth, DiskHealth, HardwareHealthReport
+    from whyslow.startup import StartupAuditResult, StartupItem
+
+    xss = '<script>alert("xss")</script>'
+    snap = _sample_snapshot()
+    snap.hostname = f"HOST-{xss}"
+    snap.top_processes[0].name = f"evil_{xss}.exe"
+    snap.top_processes[0].friendly_name = f"Evil {xss}"
+
+    disk = _sample_disk()
+    disk.items[0].path = f"C:\\Projects\\{xss}\\node_modules"
+
+    startup = StartupAuditResult(
+        items=[
+            StartupItem(
+                name=f"App_{xss}",
+                command=f'"{xss}"',
+                source="HKCU Run",
+                scope="user",
+                can_disable=True,
+                friendly_name=f"Friendly {xss}",
+                description=f"Desc {xss}",
+                safety="Safe to Disable",
+                impact="High",
+            )
+        ],
+        high_impact_count=1,
+        safe_to_disable_count=1,
+        summary=f"Summary {xss}",
+    )
+    hw = HardwareHealthReport(
+        timestamp="2026-12-16T17:30:00+00:00",
+        os_name="Windows 11",
+        overall_status="healthy",
+        summary=f"HW {xss}",
+        battery=BatteryHealth(present=False, details=f"Bat {xss}"),
+        disks=[
+            DiskHealth(
+                name=f"Drive {xss}",
+                media_type="SSD",
+                size_gb=512.0,
+                health_status="Healthy",
+                operational_status="OK",
+            )
+        ],
+        cpu_thermal=CpuThermalHealth(
+            current_mhz=2000.0,
+            min_mhz=800.0,
+            max_mhz=3000.0,
+            freq_ratio_percent=66.7,
+            cpu_load_percent=10.0,
+            temperature_c=45.0,
+            throttling_suspected=False,
+            verdict="Normal",
+            details=f"CPU {xss}",
+        ),
+    )
+
+    html_doc = render_html_report(snap, disk, startup=startup, hardware=hw)
+    assert "<script>alert(" not in html_doc
+    assert "&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;" in html_doc

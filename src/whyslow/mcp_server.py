@@ -112,18 +112,49 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
 ]
 
 
+def _coerce_int(value: Any, default: int, name: str) -> int:
+    if value is None:
+        return default
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError(f"Parameter '{name}' must be an integer.")
+    try:
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Parameter '{name}' must be an integer.") from exc
+
+
+def _coerce_float(value: Any, default: float, name: str) -> float:
+    if value is None:
+        return default
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError(f"Parameter '{name}' must be a number.")
+    try:
+        return float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Parameter '{name}' must be a number.") from exc
+
+
 def _tool_diagnose_system(args: dict[str, Any]) -> dict[str, Any]:
-    top_n = int(args.get("top_n", 10))
+    top_n = _coerce_int(args.get("top_n"), 10, "top_n")
     top_n = max(1, min(30, top_n))
-    sample_interval = float(args.get("sample_interval", 0.25))
+    sample_interval = _coerce_float(args.get("sample_interval"), 0.25, "sample_interval")
     sample_interval = max(0.05, min(2.0, sample_interval))
     return scan_system(top_n=top_n, sample_interval=sample_interval).to_dict()
 
 
 def _tool_scan_disk_bloat(args: dict[str, Any]) -> dict[str, Any]:
     paths = args.get("paths")
-    stale_days = max(1, int(args.get("stale_days", 30)))
-    include_system_caches = bool(args.get("include_system_caches", True))
+    if paths is not None:
+        if not isinstance(paths, list) or not all(isinstance(p, str) and p.strip() for p in paths):
+            raise ValueError("Parameter 'paths' must be a list of non-empty directory path strings.")
+    stale_days = max(1, _coerce_int(args.get("stale_days"), 30, "stale_days"))
+    raw_sys_caches = args.get("include_system_caches")
+    if raw_sys_caches is None:
+        include_system_caches = True
+    elif isinstance(raw_sys_caches, bool):
+        include_system_caches = raw_sys_caches
+    else:
+        raise ValueError("Parameter 'include_system_caches' must be a boolean.")
     return scan_disk(
         roots=paths if paths else None,
         stale_days=stale_days,
@@ -186,7 +217,10 @@ class WhySlowMCPServer:
         method = message.get("method")
         req_id = message.get("id")
         is_notification = "id" not in message
-        params = message.get("params") if isinstance(message.get("params"), dict) else {}
+        raw_params = message.get("params")
+        if raw_params is not None and not isinstance(raw_params, dict):
+            return None if is_notification else _jsonrpc_error(req_id, -32602, "Invalid params: expected JSON object.")
+        params = raw_params or {}
 
         if not isinstance(method, str):
             return None if is_notification else _jsonrpc_error(req_id, -32600, "Invalid Request: missing method.")
